@@ -1,0 +1,36 @@
+[
+ {
+  "method": "config/write",
+  "params": {
+   "ops": [
+    {
+     "op": "set",
+     "path": "/models/mistral-medium-3.5/max_context_length",
+     "targetLayer": null,
+     "value": 1000000
+    },
+    {
+     "op": "set",
+     "path": "/models/mistral-medium-3.5/max_context_length",
+     "targetLayer": "overrides",
+     "value": 1000000
+    },
+    {
+     "op": "set",
+     "path": "/models/mistral-medium-3.5/auto_compact_threshold",
+     "targetLayer": null,
+     "value": 976000
+    },
+    {
+     "op": "set",
+     "path": "/models/mistral-medium-3.5/auto_compact_threshold",
+     "targetLayer": "overrides",
+     "value": 976000
+    }
+   ],
+   "reason": "context window",
+   "reloadRuntime": false,
+   "sessionId": "00000000-0000-4000-8000-000000000001"
+  }
+ }
+]

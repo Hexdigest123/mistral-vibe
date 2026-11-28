@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from vibe.core.config.layers.provider_models import ProviderModelsLayer
 from vibe.core.config.orchestrator import ConfigOrchestrator
 from vibe.core.config.vibe_schema import VibeConfigSchema
+from vibe.core.models import claude_agent, models_dev
 from vibe.core.models.catalog import ModelCatalogResult
 from vibe.core.models.discovery import discover, models_payload
 from vibe.observability.logging import logger
@@ -52,8 +53,25 @@ async def apply_discovered_models(
     if not isinstance(layer, ProviderModelsLayer):
         return DiscoveryReport()
     config = orchestrator.config
+    # Fork feature (AGENTS.md "Fork features"): every config build passes here
+    # before discovery and before any session compiles its model facts, so the
+    # models.dev fallback follows `models_dev_fallback` from here.
+    models_dev.configure(getattr(config, "models_dev_fallback", False) is True)
     previous = layer.discovered()
-    providers = [provider for provider in config.providers if provider.discover]
+    previous_providers = layer.providers()
+    # Fork feature (AGENTS.md "Fork features"): `claude_agent_enabled` adds the
+    # Claude Agent provider here, so its models are discovered with the rest.
+    # A provider still exactly as this layer gave it is the layer's own.
+    own = {entry.get("name"): entry for entry in previous_providers}
+    configured = [
+        provider
+        for provider in config.providers
+        if own.get(provider.name) != provider.model_dump(mode="json")
+    ]
+    builtin = claude_agent.builtin_providers(config.claude_agent_enabled, configured)
+    providers = [provider for provider in configured if provider.discover]
+    providers.extend(builtin)
+    builtin_payload = [provider.model_dump(mode="json") for provider in builtin]
     results = await discover(providers, refresh=refresh)
     # Aliases this layer gave are recomputed; every other layer's are taken.
     taken = {
@@ -62,9 +80,10 @@ async def apply_discovered_models(
         if alias not in previous
     }
     models = models_payload(results, taken)
-    if models == previous:
+    if models == previous and builtin_payload == previous_providers:
         return DiscoveryReport(results=results)
     layer.set_models(models)
+    layer.set_providers(builtin_payload)
     logger.info(
         "Discovered models applied providers=%d models=%d", len(results), len(models)
     )

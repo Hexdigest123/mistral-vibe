@@ -152,7 +152,7 @@ pub fn submit(
             }
             // Fork feature (AGENTS.md "Fork features"): a command that rewrites the
             // history waits for idle; every other one runs at once (ADR 0012 amendment).
-            if deferred::must_wait(app, command) {
+            if deferred::must_wait(app, command, &value) {
                 clear_and_remember(app, &value);
                 deferred::schedule(app, command, &value);
                 return false;

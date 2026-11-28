@@ -133,6 +133,8 @@ dependencies = [
 [project.optional-dependencies]
 # Fork feature: conversation mode (Ctrl+X t). `make build` offers it in its feature chooser.
 voice-agents = ["mistralai[voice-agents]==3.5.0"]
+# Fork feature: Claude Agent provider (api_style = "claude-agent"). `make build` offers it in its feature chooser.
+claude-agent = ["claude-agent-sdk==0.2.189"]
 
 [project.urls]
 Homepage = "https://github.com/mistralai/mistral-vibe"

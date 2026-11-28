@@ -11,8 +11,10 @@ use crate::server::Client;
 use crate::{config, ui};
 
 /// Whether `command` must wait: it is deferred and a turn, job, shell command or accepted queue is active.
-pub(super) fn must_wait(app: &App, command: &str) -> bool {
-    is_deferred(command)
+pub(super) fn must_wait(app: &App, command: &str, value: &str) -> bool {
+    // `/context set <tokens>` writes the window the running turn compacts against (idle-only `config/write`).
+    let deferred = is_deferred(command) || super::context_set::requested(command, value).is_some();
+    deferred
         && (submission::working(app)
             || submission::shell_in_flight(app)
             || (!app.queue.paused && !app.queue.is_empty()))
@@ -24,11 +26,15 @@ pub(super) fn schedule(app: &mut App, command: &str, value: &str) {
         .deferred_command
         .replace(value.to_owned())
         .and_then(|old| parse(&old));
+    let label = match super::context_set::requested(command, value) {
+        Some(_) => value.trim(),
+        None => command,
+    };
     let text = match replaced {
         Some(old) if old != command => {
-            format!("{command} replaces {old}: it will run when the current turn finishes")
+            format!("{label} replaces {old}: it will run when the current turn finishes")
         }
-        _ => format!("{command} will run when the current turn finishes"),
+        _ => format!("{label} will run when the current turn finishes"),
     };
     ui::notice::show(app, Severity::Information, &text, NOTICE_TIMEOUT_SECS);
 }

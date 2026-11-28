@@ -56,7 +56,11 @@ pub(super) fn run_command(
         "/mcp" | "/connectors" => mcp::show(app, client, value),
         "/plugins" => crate::plugins::show(app, client),
         "/trusted-folders" => crate::trusted_folders::show(app, client),
-        "/context" => crate::context_app::open(app, client),
+        "/context" => match super::context_set::set_args(command_args(value)) {
+            // Fork feature (AGENTS.md "Fork features"): `/context set <tokens>` sets the window.
+            Some(tokens) => super::context_set::set(app, client, tokens),
+            None => crate::context_app::open(app, client),
+        },
         "/reload-plugins" => crate::plugins::reload(app, client),
         "/skills" => crate::skills_browser::show(app, client),
         "/agent" => super::agent::command(app, client, command_args(value)),

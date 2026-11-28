@@ -450,6 +450,220 @@ Guards: `tests/app_server/test_conversation.py`,
 `vibe/cli-rust/tests/units/conversation.rs`, client-e2e `conversation_mode/*`,
 `tests/test_fork_features.py`.
 
+## 11. Claude Agent provider (`claude_agent_enabled`, off by default)
+
+Contract:
+- Claude models run in Vibe through the user's own Claude Code, as OpenCode's
+  Claude Agent provider does: a generic provider with `api_style =
+  "claude-agent"` makes no HTTP call; the Harness adapter runs the user's
+  `claude` (`VIBE_CLAUDE_PATH`, else `PATH`) through the Claude Agent SDK with
+  whatever login it holds. Vibe never reads Claude's credentials.
+- Optional twice over, like conversation mode: `claude_agent_enabled: bool =
+  False` (in `FORK_SETTINGS`, so it shows in `/config`'s Fork features), and the
+  `claude-agent` extra (`claude-agent-sdk`) offered by the `make build` chooser,
+  `default=False`. The chooser collects the SDK's submodules only, never
+  `collect_all`: the wheel's bundled CLI is ~400 MB and Vibe runs the user's.
+  The SDK is imported only inside `import_sdk` (a missing SDK fails the step
+  with a rebuild hint, never the boot).
+- The switch adds a `claude-agent` provider (`discover = true`, no API key)
+  through `ProviderModelsLayer.set_providers` in `apply_discovered_models`,
+  unless another layer configures a `claude-agent` provider; switching off
+  removes it and its models. Discovery lists the models from Claude Code's
+  initialize answer (no model request): one per `resolvedModel`, skipping
+  `default`, with `display_name`, `supports_images`, `thinking = "high"` and
+  `thinking_levels` from `supportedEffortLevels` (+ `off` when
+  `supportsThinkingOff`). Every model gets `max_context_length`, never unset
+  (the profile's generic 262,144 guess is wrong for Claude): the
+  `rawMaxTokens` Claude Code reports for it (`_sdk.probe_context_windows`
+  selects each model with `set_model` and reads `get_context_usage`, control
+  requests only, best effort within `LIST_TIMEOUT`; `[1m]` variant ids are not
+  selected, as selecting one asks the API), else 1M for a `[1m]` id, else the
+  known-model table, else models.dev's window under its `anthropic` provider
+  (section 13: `fetch_models` loads it with `models_dev.aload()` in a worker
+  thread only when an entry needs it; `context_window` reads memory only),
+  else `DEFAULT_CONTEXT_WINDOW` (1M). A Claude Agent model with no
+  `auto_compact_threshold` compacts at `threshold_bounds(window).maximum`
+  (window minus min(24k, a quarter), what `/context set` writes), never the
+  profile's 256K default cap, which the ctx gauge would show as the window:
+  `_compile` in `vibe/app_server/_completion_facts.py`
+  (`_claude_agent_threshold`); a configured threshold still wins. Its cache endpoint
+  is `claude-agent://<cli path>#<listing revision>`; bump `_LISTING_REVISION`
+  when the listing gains a field.
+- Claude Code runs with `tools=[]`, `setting_sources=[]`,
+  `strict_mcp_config`, `permission_mode="dontAsk"`, `allowed_tools` = Vibe's
+  tools, the `claude_code` system-prompt preset with Vibe's system prompt
+  appended, `include_partial_messages`, `verbatim_prompts`, adaptive summarized
+  thinking with the route's effort (`off` disables thinking), and
+  `DISABLE_AUTO_COMPACT=1` (Vibe compacts). Vibe's tools are the in-process
+  `vibe` SDK MCP server (`mcp__vibe__<tool>`, names sanitized and capped at 64
+  characters, mapped back).
+- The bridge (`_bridge.py`): one long-lived process per Harness session
+  (`_local_actions` marks agent steps with `claude_agent_session`; any other
+  completion, titles and compaction included, runs once without tools). A
+  Claude tool call ends the step with that call (its id read from the
+  `tool_use` block, finish `tool_call`) and leaves the MCP call waiting; the
+  next step's tool message answers it (images and `failure` → `is_error`), user
+  messages typed meanwhile ride on that result. Tools run one at a time; a
+  second concurrent call is the next step. Lenient fingerprints say which
+  history Claude has seen: only the unseen tail is sent; history Claude never
+  saw goes out as one `<conversation-checkpoint>`; changed tools, prompt, model
+  or effort restart the process with `resume=<claude session>`. An abandoned
+  step is interrupted before the next one. Usage per step: input of the last
+  reply, output summed, read through the Anthropic usage table.
+- Lifecycle: `IDLE_SECONDS` (5 min) idle stops the process (an hour while the
+  Harness holds its tool call); session shutdown (`_session.py`) stops it too;
+  both keep the bridge's state so the next step resumes the Claude session.
+
+Map: Harness `vibe/adapters/claude_agent/` (`__init__.py` entry +
+`step_result`, `_bridge.py`, `_messages.py`, `_port.py`, `_sdk.py`,
+`_registry.py`), `vibe/adapters/_claude_agent_scope.py`; hooks marked
+`Fork feature (AGENTS.md "Fork features")` in `adapters/generic/_execute.py`
+(`execute_generic_completion`), `_route_profile.py` (`_GENERIC_WIRES`),
+`_local_actions.py` (`_execute`), `_session.py` (`shutdown`). Vibe:
+`vibe/core/models/claude_agent.py`, hooks in `vibe/core/models/discovery.py`
+(`_endpoint`, `_fetch`, payload thinking fields), `catalog.py`
+(`DiscoveredModel.thinking*`), `config_bridge.py`,
+`vibe/core/config/layers/provider_models.py` (`set_providers`),
+`vibe_schema.py` (`claude_agent_enabled`), `_config_introspect.py`
+(`FORK_SETTINGS`); `pyproject.toml` extra, `pyinstaller/build_features.py`,
+`vibe-app-server.spec` (`collect_submodules`). README.md "Claude Agent
+provider".
+
+Guards: `tests/core/models/test_claude_agent.py`,
+`tests/harness/claude_agent/test_bridge.py`,
+`tests/harness/claude_agent/test_adapter.py` (fake process in
+`tests/stubs/fake_claude_client.py`), `tests/test_fork_features.py`.
+
+Rebuild: when upstream rewrites the generic completion path, route
+`api_style == "claude-agent"` to `execute_claude_agent_completion` again
+before any HTTP setup, and keep marking agent steps with their session id.
+
+## 12. `/context set <tokens>` (Rust TUI)
+
+Contract:
+- `/context set <tokens>` sets the active model's context window. Sizes are a
+  plain integer (`1000000`) or a `k`/`m` suffix in any case (`256k`, `1M`,
+  `1.5m`; k = 1,000, m = 1,000,000, decimal). A fraction needs a suffix and
+  may not split a token. A missing size shows the usage; zero, negative and
+  garbage sizes show an inline `command_error` row ending with the usage, and
+  send nothing. Plain `/context` (and `/context <anything else>`) opens the
+  breakdown exactly as before.
+- One `config/write` (no new RPC) carries four `set` ops on the active model
+  (`model_picker.current_model`, JSON-pointer escaped):
+  `/models/<alias>/max_context_length = N` and
+  `/models/<alias>/auto_compact_threshold = N - min(24000, ceil(N/4))` (at
+  least 1), each to the default layer (the user `config.toml`) and to the
+  session `overrides` layer, so it persists and also wins over an earlier
+  session-only value. The threshold is the Harness's
+  `threshold_bounds(N).maximum` (`completion_profile/bounds.py`): the
+  runtime's `contextWindow`, which the ctx gauge shows, *is* the compaction
+  threshold, so writing the window alone would leave the gauge and compaction
+  at the default `min(256k, N - 60k)`. The client copies the formula (the
+  user's choice); `tests/app_server/test_context_set.py` pins it against the
+  Harness, and the server still validates (too small a window is refused with
+  its reason).
+- The answer's `runtime` is applied (gauge updates at once) and the row reads
+  `Context window of <alias> set to 1M tokens (auto-compacts at 976k).`, or says
+  a higher layer keeps it compacting elsewhere when the runtime disagrees.
+- `config/write` on these paths is idle-only on the server (a turn compacts
+  against them), so a valid `/context set` typed while a turn, job, shell
+  command or live queue runs is scheduled in the deferred slot
+  (`deferred::must_wait` takes the input; the notice names the full input,
+  `/context set 256k will run when the current turn finishes`); an invalid one
+  is refused at once instead of being scheduled.
+
+Map: `vibe/cli-rust/src/commands/context_set.rs` (all logic); hooks marked
+`Fork feature (AGENTS.md "Fork features")` in `src/commands/mod.rs`,
+`commands/dispatch.rs` (the `/context` arm), `commands/commands.rs`
+(description + `.args("[set <tokens>]")`), `commands/deferred.rs`
+(`must_wait`, notice label), `commands/submission.rs` (passes the input).
+README.md "Setting the context window".
+
+Guards: `vibe/cli-rust/tests/units/context_set.rs`,
+`tests/app_server/test_context_set.py`, client-e2e
+`context/{context_set,context_set_invalid,context_set_busy}`,
+`tests/test_fork_features.py`.
+
+Rebuild: if upstream rewrites `/context` dispatch, route a leading `set`
+argument to `context_set::set` again; if the runtime's `contextWindow` stops
+being the compaction threshold, or the Harness bounds change, update
+`compaction_threshold` together with its Python guard.
+
+## 13. models.dev context-window fallback (`models_dev_fallback`, on by default)
+
+Contract:
+- For every provider, a model whose context window neither its config
+  (`max_context_length`), its provider's catalogue nor the Harness known-model
+  table knows takes the window models.dev lists for it, instead of the
+  profile's `DEFAULT_CONTEXT_WINDOW` guess (262,144); the `WINDOW_GUESSED`
+  warning then goes away and the threshold defaults/fits against that window.
+  The config, the catalogue and the table always win; models.dev only replaces
+  the guess. A model models.dev does not list is still guessed and warned.
+- Source: `https://models.dev/api.json` (`{provider: {id, models: {model: {id,
+  limit: {context}}}}}`), a plain GET with Vibe's generic user agent
+  (`with_user_agent({}, None)`), nothing about the user; `FETCH_TIMEOUT` 5 s
+  per connect/read, 10 s for the whole download. Only a compact index
+  `{provider: {model: context}}` is kept (provider ids lower-cased, models
+  without a positive `limit.context` dropped).
+- Lookup (`models_dev.context_window(model_id, provider_name, *, fetch)`): the
+  exact id, then the id without a `vendor/` prefix, then both case-insensitively;
+  under each, the models.dev provider named like the Vibe provider wins;
+  otherwise the providers' one value, or, when they disagree, the `vendor/`
+  prefix's provider, else the most common value (ties to the larger).
+- Caching: memory, plus `models-dev.json` (`version`, `boot_id`, `providers`)
+  in the discovery cache's private directory (`cache.read_private_file`/
+  `write_private_file`, same owner/permission checks), so it is fetched at most
+  once per boot; processes racing on an empty cache serialize on
+  `.models-dev.lock` (its own lock file: discovery holds
+  `.discovered-models.lock` while Claude Agent discovery may load models.dev).
+  A failed or empty fetch is remembered for the process and logged once at
+  warning level; nothing retries it.
+- `fetch=False` reads memory only (safe on the event loop); `fetch=True` may
+  read the disk cache and fetch, and degrades to `fetch=False` on a running
+  loop. The async `aload()`/`acontext_window()` load in a worker thread.
+- Switch: `models_dev_fallback: bool = True` (in `FORK_SETTINGS`).
+  `apply_discovered_models` (every config build and host read, before
+  discovery and before a session compiles facts) calls
+  `models_dev.configure(config.models_dev_fallback)`. The process switch
+  starts off, so a process that never built a config never asks. Off sends no
+  request and answers nothing, not even from memory.
+- App server: `_compile_profile` (`_completion_facts.py`) asks
+  `_models_dev_window` when the model sets no window: a probe compile with
+  nothing explicit tells whether the window would be `Source.DEFAULT`; only
+  then models.dev is read and its value compiled as `ExplicitFacts.context_window`.
+  `compile_session_model_facts` (session open, worker thread) passes
+  `fetch=True`; `compile_agent_route_facts` (event loop, projections) never
+  fetches and reads only what models.dev already answered.
+- Session API config writes keep the window: the app server's model switch
+  (`SessionApiCommands._write_model`) writes the compiled `context_window` into
+  `completion`, which `session_config_from_agent_config` takes as explicit, and
+  a client's echo of `config/read` carries it too. A third-party write that
+  omits `completion.context_window` falls back to the Harness's own profile
+  (table or 262,144), exactly as a catalogue window does today.
+- Tests never reach models.dev: the autouse `_no_models_dev` fixture in
+  `tests/conftest.py` sets `models_dev.api_fetcher = None`, the switch off and
+  clears the index; `tests/stubs/fake_models_dev.py` (`FakeModelsDev`) serves
+  a catalogue.
+
+Map: `vibe/core/models/models_dev.py` (all logic), `vibe/core/models/cache.py`
+(`read_private_file`, `write_private_file`, `file_lock`); hooks marked
+`Fork feature (AGENTS.md "Fork features")` in
+`vibe/app_server/_completion_facts.py` (`_compile_profile`,
+`_models_dev_window`, the `fetch` intent through `_compile`),
+`vibe/core/models/config_bridge.py` (`apply_discovered_models` sets the switch),
+`vibe/core/models/claude_agent.py` (`context_window`, `fetch_models`),
+`vibe_schema.py` (`models_dev_fallback`), `_config_introspect.py`
+(`FORK_SETTINGS`), `tests/conftest.py` (`_no_models_dev`).
+
+Guards: `tests/core/models/test_models_dev.py`,
+`tests/app_server/test_models_dev_fallback.py`,
+`tests/core/models/test_claude_agent.py`, `tests/test_fork_features.py`.
+
+Rebuild: if upstream rewrites `_compile_profile` or the profile layers, keep
+"models.dev only where the window would be the default guess", passed in as
+the explicit window, fetching only off the event loop. Never edit the Harness
+`completion_profile/compile.py` twin for it.
+
 ## Adding a fork feature
 
 Add its row to the AGENTS.md "Fork features" table, its section here

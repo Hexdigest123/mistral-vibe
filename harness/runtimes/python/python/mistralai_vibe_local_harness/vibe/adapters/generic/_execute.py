@@ -198,6 +198,16 @@ async def execute_generic_completion(
     malformed: MalformedToolCalls | None = None,
 ) -> RustCompletionResult:
     route = route or config.active_model
+    if config.api_style == "claude-agent":
+        # Fork feature (AGENTS.md "Fork features"): the Claude Agent provider
+        # answers through the user's Claude Code, not an HTTP endpoint.
+        from mistralai_vibe_local_harness.vibe.adapters.claude_agent import (
+            execute_claude_agent_completion,
+        )
+
+        return await execute_claude_agent_completion(
+            messages, tools, config, route=route, on_delta=on_delta
+        )
     provider = _provider_view(config)
     adapter = _get_adapter(provider.api_style)
     wire = generic_wire(provider.api_style)

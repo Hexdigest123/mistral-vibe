@@ -37,6 +37,9 @@ _GENERIC_WIRES: dict[str, WireFormat] = {
     "openai-responses": WireFormat.OPENAI_RESPONSES,
     "anthropic": WireFormat.ANTHROPIC,
     "vertex-anthropic": WireFormat.ANTHROPIC,
+    # Fork feature (AGENTS.md "Fork features"): the Claude Agent provider runs
+    # Claude models on the user's Claude Code, so it reads Anthropic settings.
+    "claude-agent": WireFormat.ANTHROPIC,
 }
 
 

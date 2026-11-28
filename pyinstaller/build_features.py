@@ -27,6 +27,8 @@ class Feature:
     extras: tuple[str, ...] = ()
     # Packages PyInstaller collects whole (code, data, native libraries).
     collect_all: tuple[str, ...] = ()
+    # Packages whose Python modules PyInstaller collects, without their data.
+    collect_submodules: tuple[str, ...] = ()
     hidden_imports: tuple[str, ...] = ()
     # What the build host needs besides Python packages, shown with the choice.
     needs: str = ""
@@ -47,6 +49,20 @@ FEATURES: tuple[Feature, ...] = (
         extra_notes=(
             "WIP - heavily unreliable: dropped sessions, broken audio and crashes are expected",
             "not bundled by default; opt in explicitly",
+        ),
+    ),
+    Feature(
+        id="claude-agent",
+        title="Claude Agent provider",
+        description="Claude models through your own Claude Code login (claude_agent_enabled)",
+        extras=("claude-agent",),
+        # The SDK's code only: it runs the user's own `claude`, so the CLI the
+        # SDK wheel bundles (~400 MB) stays out.
+        collect_submodules=("claude_agent_sdk",),
+        needs="Claude Code installed and signed in (`claude auth login`) where Vibe runs",
+        default=False,
+        extra_notes=(
+            "check that your Claude plan's terms allow use through a third-party tool",
         ),
     ),
 )

@@ -337,7 +337,9 @@ mode, yank/paste, count or `:` command.
 - **Terminal-native selection**: `enable_mouse_capture = false` (or `VIBE_ENABLE_MOUSE_CAPTURE=false`) turns mouse capture off, so the terminal's own selection and copy work instead of in-app selection; depending on the terminal, some other mouse interactions such as clicks are disabled too. It applies live from `/config` or `/reload`. Inside a tmux session whose `mouse` option is off (the default before tmux 3.8), Vibe behaves as if this setting were `false`, re-reading the option at startup and when resuming from suspend or an external editor. At startup it also shows a warning explaining that the wheel then scrolls the terminal instead of the conversation (fix with `set -g mouse on` in `~/.tmux.conf`, or scroll with `Shift+Up/Down`); `Ctrl+X` then `h` removes it and stores the dismissal in `cache.toml` (`[tmux_mouse_hint]`), so it never shows again. The warning also goes away when tmux's `mouse` is found on after a suspend or the external editor, or when `enable_mouse_capture` is turned off. Native selection only covers the visible screen; `Shift+Up/Down` always scrolls the transcript. In some terminals the mouse wheel then sends Up/Down keys, which recall prompt history in the input box.
 - **Warnings**: Config issues, config validation warnings, and the warnings the
   app server reports before the first turn (an MCP server or connector that
-  failed to load, a model whose context window is unknown) are listed together in one
+  failed to load, a model whose context window is unknown, which with
+  `models_dev_fallback` on only happens when models.dev does not list it
+  either or cannot be reached) are listed together in one
   `Warnings` box at the top of a new conversation (below the history of a
   resumed one). Once a turn has started, each new warning appears as its own
   `⚠` line in the conversation. Errors always appear as their own `✗` line.
@@ -380,6 +382,8 @@ narrator_enabled = false
 conversation_mode_enabled = false  # Allow Ctrl+X then t: a hands-free voice conversation with a Mistral voice agent that hands tasks to the coding agent under smart-approve (toggle in /voice; needs a build with the voice-agents feature)
 conversation_model = "mistral-small-latest"  # The Mistral model that holds the spoken conversation
 conversation_voice_id = "gb_jane_neutral"  # The Voxtral voice the conversation speaks with
+claude_agent_enabled = false  # Add a claude-agent provider: Claude models through the user's own Claude Code login (needs a build with the claude-agent feature)
+models_dev_fallback = true  # A model whose context window nothing else knows takes the one models.dev lists instead of a 262,144 guess; false sends no request to models.dev
 active_transcribe_model = "voxtral-realtime"
 active_tts_model = "voxtral-tts"
 ```
@@ -431,6 +435,23 @@ tool_result_images = true  # set true for OpenAI-compatible endpoints that take
                            # `[Image]` instead of each image (default false)
 ```
 
+`api_style = "claude-agent"` (backend `generic`) runs a provider's models on the
+user's installed `claude` program (Claude Code) and its login through the Claude
+Agent SDK instead of an HTTP API. `claude_agent_enabled = true` adds such a
+provider, named `claude-agent`, with `discover = true`: its models come from
+Claude Code's own model list, each with the context window Claude Code reports
+for it on your login (when it reports none: Vibe's known-model table, then
+models.dev with `models_dev_fallback`, then 1M). A Claude Agent model without
+its own `auto_compact_threshold` compacts at the latest point its window allows
+(window minus min(24k, a quarter): 976K of 1M), not at the generic 256K cap,
+and the ctx gauge shows that point. Claude Code's built-in tools,
+settings, CLAUDE.md, hooks, skills and MCP servers are off; Claude sees only Vibe's tools (as
+`mcp__vibe__<tool>`) and every call goes through Vibe's approvals. One Claude
+Code process runs per session, stops after 5 idle minutes and resumes its Claude
+session on the next message. `VIBE_CLAUDE_PATH` overrides where `claude` is
+found. Needs a build with the `claude-agent` feature (`uv sync --extra
+claude-agent`, or `FEATURES=claude-agent make build`).
+
 ### Models
 
 ```toml
@@ -453,6 +474,7 @@ cached_input_price = 0.15         # per million cached input tokens; omit to bil
 thinking = "high"                 # "off", "low", "medium", "high", "xhigh", "max", or a level `thinking_levels` lists; sent to the provider as written. Any other word still loads and is sent, with a config warning; pick another level to fix it
 # thinking_levels = ["off", "high"] # levels /thinking offers, lowest first (plus `thinking` when outside them); any word the provider takes, e.g. ["low", "turbo"], sent as written (on a Mistral provider, the Mistral SDK leaves out a level its own list lacks, such as "turbo", and the config warns). Wins over the provider's catalogue and the known-model table, which still say whether the model takes an effort or a token budget (a budget model has budgets for the standard levels only; another word sends no thinking, with a warning). Omit to offer the model's known levels (else the default five) plus `thinking`, [] for off only. Including "off" claims the model accepts a no-reasoning request (mistral provider)
 # auto_compact_threshold = 200000 # optional; unset: derived from the context window; a value outside the range the window allows is moved into it, with a warning
+# max_context_length = 262144     # optional; unset: the provider's model catalogue (Mistral, Anthropic), then Vibe's known-model table, then models.dev (models_dev_fallback), then a 262,144 guess with a warning
 supports_images = true            # vision-capable; allows @-mentioned images
 
 [[models]]
@@ -1399,6 +1421,18 @@ session's model.
   runs); a subagent shows its own window. Estimates appear only once the
   conversation has started (at least one model call); a resumed session shows
   its total alone until its next model call.
+  `/context set <tokens>` sets the active model's context window instead:
+  a plain number (`1000000`) or a `k`/`m` suffix in any case (`256k`, `1m`,
+  `1.5m`; k = 1,000, m = 1,000,000). It writes that model's
+  `max_context_length` and moves its `auto_compact_threshold` to the latest
+  point the window allows (the window minus room for the summary, at most
+  24k: `1m` compacts at 976k), saved to the user `config.toml` and applied to
+  the current session at once, so the footer's ctx gauge (which counts up to
+  the compaction point), `/context` and auto-compaction all follow. Typed while
+  a turn runs, it waits for the turn to end (the "will run when the current
+  turn finishes" notice; Esc on the turn cancels it). Without a size, or with
+  zero, a negative or an unreadable size, it shows the usage and changes
+  nothing; a window too small for the model is refused with the reason.
 - `/whoami` - Display the Mistral signed-in user, workspace, and plan
 - `/copy` - Copy the last agent message to the clipboard
 - `/raw [on|off]` - Show agent messages as their raw Markdown source, without

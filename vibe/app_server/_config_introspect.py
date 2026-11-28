@@ -77,6 +77,8 @@ FORK_SETTINGS: frozenset[str] = frozenset({
     "conversation_mode_enabled",
     "conversation_model",
     "conversation_voice_id",
+    "claude_agent_enabled",
+    "models_dev_fallback",
 })
 
 # Section keys for the non-popular fields, by field name; anything unlisted

@@ -28,6 +28,7 @@ from mistralai_vibe_local_harness.vibe import (
 )
 from mistralai_vibe_local_harness.vibe.completion_profile import (
     PROCESS_CATALOGUE_CACHE,
+    AdapterCapabilities,
     AnthropicCatalogueFetcher,
     CatalogueEntry,
     CatalogueFetcher,
@@ -42,6 +43,7 @@ from mistralai_vibe_local_harness.vibe.completion_profile import (
     ProfileError,
     ReasoningControl,
     ReasoningSupport,
+    Source,
     catalogue_endpoint,
     compile_profile,
     credential_fingerprint,
@@ -59,6 +61,7 @@ from vibe.core.llm.reasoning import (
     profile_thinking,
     written_reasoning_levels,
 )
+from vibe.core.models import claude_agent, models_dev
 from vibe.core.types import Backend
 from vibe.observability.logging import logger
 from vibe.utils.api_keys import resolve_api_key
@@ -267,9 +270,14 @@ def compile_session_model_facts(
         threshold=agent.auto_compact_threshold,
         catalogue=agent_catalogue,
         max_tokens=agent_max_tokens,
+        fetch=True,
     )
     compaction_profile, _ = _compile(
-        provider, compaction, threshold=None, catalogue=catalogue.get(compaction.name)
+        provider,
+        compaction,
+        threshold=None,
+        catalogue=catalogue.get(compaction.name),
+        fetch=True,
     )
     agent_reasoning = agent_profile.profile.format.reasoning
     compaction_reasoning = compaction_profile.profile.format.reasoning
@@ -474,15 +482,27 @@ def _compile(
     threshold: int | None,
     catalogue: CatalogueLookup | None,
     max_tokens: int | None = None,
+    fetch: bool = False,
 ) -> tuple[CompiledProfile, str | None]:
-    """The profile, and a warning when the threshold was fitted into the window."""
+    """The profile, and a warning when the threshold was fitted into the window.
+
+    ``fetch`` lets a compile off the event loop ask models.dev for a window
+    nothing else knows; otherwise only what it already answered is read.
+    """
 
     def compile_with(value: int | None) -> CompiledProfile:
         return _compile_profile(
-            provider, model, threshold=value, catalogue=catalogue, max_tokens=max_tokens
+            provider,
+            model,
+            threshold=value,
+            catalogue=catalogue,
+            max_tokens=max_tokens,
+            fetch=fetch,
         )
 
     try:
+        if threshold is None and claude_agent.is_claude_agent(provider):
+            threshold = _claude_agent_threshold(compile_with(None))
         try:
             return compile_with(threshold), None
         except ProfileError:
@@ -523,17 +543,26 @@ def _compile_profile(
     threshold: int | None,
     catalogue: CatalogueLookup | None,
     max_tokens: int | None,
+    fetch: bool = False,
 ) -> CompiledProfile:
     adapter = LocalRuntimeAdapterConfig(
         backend=str(provider.backend),
         api_style=provider.api_style,
         emits_finish_reason=provider.emits_finish_reason,
     )
+    capabilities = adapter_capabilities(adapter)
+    entry = catalogue.entry if catalogue is not None else None
+    # Fork feature (AGENTS.md "Fork features"): a window only the generic guess
+    # would give comes from models.dev when it lists the model, as if written:
+    # the config, the catalogue and the known-model table still win.
+    window = model.max_context_length or _models_dev_window(
+        provider, model, capabilities, entry, fetch=fetch
+    )
     return compile_profile(
         model.name,
-        adapter_capabilities(adapter),
+        capabilities,
         ExplicitFacts(
-            context_window=model.max_context_length,
+            context_window=window,
             max_output_tokens=model.max_output_tokens,
             # Unset (None) leaves the input modalities to the catalogue and the
             # known-model table. Vibe still only offers images (attachments,
@@ -547,8 +576,49 @@ def _compile_profile(
             # the Runtime sets each request's max_tokens itself.
             max_tokens=max_tokens,
         ),
-        catalogue.entry if catalogue is not None else None,
+        entry,
     )
+
+
+def _claude_agent_threshold(compiled: CompiledProfile) -> int:
+    """Fork feature (AGENTS.md "Fork features"): where a Claude Agent model
+    with no ``auto_compact_threshold`` of its own compacts.
+
+    The latest threshold its window allows (the window minus min(24k, a
+    quarter), as ``/context set`` writes), not the profile's 256K cap: Claude
+    models take a million tokens and Claude Code's own auto-compaction is off.
+    """
+    return threshold_bounds(compiled.profile.facts.context_window).maximum
+
+
+def _models_dev_window(
+    provider: ProviderConfig,
+    model: ModelConfig,
+    capabilities: AdapterCapabilities,
+    entry: CatalogueEntry | None,
+    *,
+    fetch: bool,
+) -> int | None:
+    """Fork feature (AGENTS.md "Fork features"): models.dev's window for a
+    model whose window would be the guess, else ``None``.
+
+    The probe compiles the model with nothing explicit, which is what decides
+    where its window comes from; it is cheap and pure. It fetches only when
+    asked to and off the event loop.
+    """
+    if not models_dev.enabled():
+        return None
+    probe = compile_profile(model.name, capabilities, ExplicitFacts(), entry)
+    if probe.profile.sources["context_window"] is not Source.DEFAULT:
+        return None
+    window = models_dev.context_window(
+        model.name, provider.name, fetch=fetch and not _on_event_loop()
+    )
+    if window is not None:
+        logger.debug(
+            "Context window of %s from models.dev: %d tokens", model.name, window
+        )
+    return window
 
 
 def _supports_images_modalities(

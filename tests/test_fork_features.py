@@ -75,6 +75,16 @@ GUARD_TESTS = (
     "client-e2e/scenarios/conversation_mode/refused.py",
     "client-e2e/scenarios/conversation_mode/task_roundtrip.py",
     "client-e2e/scenarios/conversation_mode/approval_answered.py",
+    "tests/core/models/test_claude_agent.py",
+    "tests/harness/claude_agent/test_bridge.py",
+    "tests/harness/claude_agent/test_adapter.py",
+    "vibe/cli-rust/tests/units/context_set.rs",
+    "tests/app_server/test_context_set.py",
+    "client-e2e/scenarios/context/context_set.py",
+    "client-e2e/scenarios/context/context_set_invalid.py",
+    "client-e2e/scenarios/context/context_set_busy.py",
+    "tests/core/models/test_models_dev.py",
+    "tests/app_server/test_models_dev_fallback.py",
 )
 
 
@@ -99,6 +109,7 @@ def test_the_rust_guard_tests_are_registered() -> None:
         "prompt_stash",
         "ctrl_x_chord",
         "conversation",
+        "context_set",
     ):
         assert f"mod {module};" in units, _dropped(f"Rust units module {module}")
 
@@ -244,3 +255,77 @@ def test_make_build_offers_the_optional_feature_chooser() -> None:
     assert "voice-agents" in {feature.id for feature in build_features.FEATURES}, (
         _dropped("the voice-agents build feature")
     )
+
+
+def test_the_claude_agent_provider_stays_optional_and_off_by_default() -> None:
+    field = VibeConfigSchema.model_fields.get("claude_agent_enabled")
+    assert field is not None and field.default is False, _dropped(
+        "claude_agent_enabled (off by default)"
+    )
+    from vibe.app_server._config_introspect import FORK_SETTINGS
+
+    assert "claude_agent_enabled" in FORK_SETTINGS, _dropped(
+        "claude_agent_enabled in /config's Fork features section"
+    )
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    assert "claude-agent = [" in pyproject, _dropped("the claude-agent extra")
+    import sys
+
+    sys.path.insert(0, str(REPO / "pyinstaller"))
+    try:
+        import build_features  # pyright: ignore[reportMissingImports]
+    finally:
+        sys.path.remove(str(REPO / "pyinstaller"))
+    feature = next((f for f in build_features.FEATURES if f.id == "claude-agent"), None)
+    assert feature is not None and feature.default is False, _dropped(
+        "the claude-agent build feature (off by default)"
+    )
+    assert "claude_agent_sdk" not in feature.collect_all, _dropped(
+        "the claude-agent build bundles the SDK's code, not its bundled CLI"
+    )
+
+
+def test_the_harness_routes_the_claude_agent_api_style() -> None:
+    runtime = REPO / "harness/runtimes/python/python/mistralai_vibe_local_harness/vibe"
+    execute = (runtime / "adapters/generic/_execute.py").read_text(encoding="utf-8")
+    assert 'config.api_style == "claude-agent"' in execute, _dropped(
+        "generic completions of api_style claude-agent run on Claude Code"
+    )
+    actions = (runtime / "_local_actions.py").read_text(encoding="utf-8")
+    assert "with claude_agent_session(" in actions, _dropped(
+        "agent steps are marked with their session"
+    )
+    session = (runtime / "_session.py").read_text(encoding="utf-8")
+    assert "await close_claude_agent_session(" in session, _dropped(
+        "a closed session stops its Claude Code process"
+    )
+    sdk = (runtime / "adapters/claude_agent/_sdk.py").read_text(encoding="utf-8")
+    head = sdk.split("def import_sdk", 1)[0]
+    assert "import claude_agent_sdk" not in head, _dropped(
+        "the Claude Agent SDK is imported only when a Claude Agent model runs"
+    )
+
+
+def test_the_models_dev_fallback_stays_on_by_default_and_hooked() -> None:
+    field = VibeConfigSchema.model_fields.get("models_dev_fallback")
+    assert field is not None and field.default is True, _dropped(
+        "models_dev_fallback (on by default)"
+    )
+    from vibe.app_server._config_introspect import FORK_SETTINGS
+
+    assert "models_dev_fallback" in FORK_SETTINGS, _dropped(
+        "models_dev_fallback in /config's Fork features section"
+    )
+    from vibe.app_server import _completion_facts
+    from vibe.core.models import claude_agent, config_bridge
+
+    compile_source = inspect.getsource(_completion_facts._compile_profile)
+    assert "_models_dev_window(" in compile_source, _dropped(
+        "a guessed context window comes from models.dev"
+    )
+    assert "models_dev.context_window(" in inspect.getsource(
+        claude_agent.context_window
+    ), _dropped("Claude Agent windows fall back to models.dev before 1M")
+    assert "models_dev.configure(" in inspect.getsource(
+        config_bridge.apply_discovered_models
+    ), _dropped("every config build sets the models.dev switch")

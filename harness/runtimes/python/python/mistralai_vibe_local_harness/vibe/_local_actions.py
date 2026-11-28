@@ -122,6 +122,9 @@ from mistralai_vibe_local_harness.vibe._smart_approve import (
     classify_tool_call,
     project_checkouts,
 )
+from mistralai_vibe_local_harness.vibe.adapters._claude_agent_scope import (
+    claude_agent_session,  # Fork feature (AGENTS.md "Fork features")
+)
 
 logger = logging.getLogger(__name__)
 
@@ -892,14 +895,19 @@ class _LocalActionState:
             if self._before_model_step is not None and action.purpose == "agent":
                 await self._before_model_step()
             self._apply_model_input(action)
-            return await execute_completion(
-                action,
-                self._messages,
-                self._tools,
-                self._config,
-                retry_sink=self._retry_sink,
-                delta_sink=self._delta_sink,
-            )
+            # Fork feature (AGENTS.md "Fork features"): a Claude Agent model runs
+            # the agent steps of this session on the session's own Claude Code.
+            with claude_agent_session(
+                self._session_id, agent=action.purpose == "agent"
+            ):
+                return await execute_completion(
+                    action,
+                    self._messages,
+                    self._tools,
+                    self._config,
+                    retry_sink=self._retry_sink,
+                    delta_sink=self._delta_sink,
+                )
         if (
             isinstance(action, RustProvidedToolCallAction)
             and self._provided_tool_executor is not None

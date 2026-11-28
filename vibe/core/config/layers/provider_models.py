@@ -24,6 +24,7 @@ class ProviderModelsLayer(ConfigLayer[RawConfig]):
     def __init__(self, *, name: str = NAME) -> None:
         super().__init__(name=name)
         self._models: dict[str, dict[str, Any]] = {}
+        self._providers: list[dict[str, Any]] = []
 
     def set_models(self, models: dict[str, dict[str, Any]]) -> None:
         """Replace the discovered models; call ``orchestrator.reload()`` after."""
@@ -32,13 +33,28 @@ class ProviderModelsLayer(ConfigLayer[RawConfig]):
     def discovered(self) -> dict[str, dict[str, Any]]:
         return copy.deepcopy(self._models)
 
+    def set_providers(self, providers: list[dict[str, Any]]) -> None:
+        """Replace the built-in providers a switch adds (the Claude Agent one).
+
+        Fork feature (AGENTS.md "Fork features"). A provider of the same name
+        in any other layer wins, as ``providers`` merge by name.
+        """
+        self._providers = copy.deepcopy(providers)
+
+    def providers(self) -> list[dict[str, Any]]:
+        return copy.deepcopy(self._providers)
+
     async def _check_trust(self) -> bool:
         return True
 
     async def _build_config_snapshot(self) -> LayerConfigSnapshot:
-        if not self._models:
+        if not self._models and not self._providers:
             return EMPTY_CONFIG_SNAPSHOT
-        data = {"models": copy.deepcopy(self._models)}
+        data: dict[str, Any] = {}
+        if self._models:
+            data["models"] = copy.deepcopy(self._models)
+        if self._providers:
+            data["providers"] = copy.deepcopy(self._providers)
         return LayerConfigSnapshot(data=data, fingerprint=create_dict_fingerprint(data))
 
     async def _save_to_store(self, _next_config: RawConfig) -> str:

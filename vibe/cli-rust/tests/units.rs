@@ -125,6 +125,8 @@ mod context_app;
 mod context_bar;
 #[path = "units/context_footer_click.rs"]
 mod context_footer_click;
+#[path = "units/context_set.rs"]
+mod context_set;
 #[path = "units/conversation.rs"]
 mod conversation;
 #[path = "units/copy_light.rs"]

@@ -12,6 +12,7 @@ import asyncio
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from vibe.core.models import claude_agent
 from vibe.core.models.cache import (
     CachedProvider,
     DiscoveryCache,
@@ -101,6 +102,8 @@ def models_payload(
                 "display_name": model.display_name,
                 "supports_images": model.supports_images,
                 "max_context_length": model.max_context_length,
+                "thinking": model.thinking,
+                "thinking_levels": model.thinking_levels,
             }
             payload[alias] = {k: v for k, v in entry.items() if v is not None}
     return payload
@@ -110,7 +113,7 @@ def _cached(
     cache: DiscoveryCache, provider: ProviderConfig, key: str | None
 ) -> ModelCatalogResult | None:
     entry = cache.providers.get(provider.name)
-    endpoint = models_endpoint(provider.api_base, provider.api_style)
+    endpoint = _endpoint(provider)
     if (
         entry is None
         or not entry.models
@@ -127,7 +130,18 @@ def _cached(
     )
 
 
+def _endpoint(provider: ProviderConfig) -> str:
+    if claude_agent.is_claude_agent(provider):
+        # Fork feature (AGENTS.md "Fork features"): the Claude Agent provider.
+        return claude_agent.models_endpoint()
+    return models_endpoint(provider.api_base, provider.api_style)
+
+
 async def _fetch(provider: ProviderConfig, key: str | None) -> ModelCatalogResult:
+    if claude_agent.is_claude_agent(provider):
+        # Fork feature (AGENTS.md "Fork features"): listed by the user's Claude
+        # Code, not an HTTP endpoint.
+        return await claude_agent.fetch_models(provider)
     if not provider.api_base:
         return ModelCatalogResult(provider.name, "", error="provider has no api_base")
     endpoint = models_endpoint(provider.api_base, provider.api_style)

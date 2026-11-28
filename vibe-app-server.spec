@@ -7,7 +7,7 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 # The Unified Runtime and its native extension are required contents of this
 # executable; the build fails when they cannot be collected.
@@ -43,6 +43,8 @@ for _feature in selected_features():
         _feature_datas += _pkg_datas
         binaries += _pkg_binaries
         hidden_imports.extend(_pkg_hidden)
+    for _package in _feature.collect_submodules:
+        hidden_imports.extend(collect_submodules(_package))
 
 # gh and glab release binaries staged by scripts/ci/download-cli-binaries.sh.
 # They land in _internal/vibe/bin/, where the session artifact detector looks

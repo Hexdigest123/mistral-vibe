@@ -1418,6 +1418,29 @@ class VibeConfigSchema(ConfigSchema):  # noqa: PLR0904 - the effective config re
         default="gb_jane_neutral",
         description="The Voxtral voice the conversation speaks with.",
     )
+    # Fork feature (AGENTS.md "Fork features"): the Claude Agent provider.
+    claude_agent_enabled: Annotated[bool, WithReplaceMerge()] = Field(
+        default=False,
+        description=(
+            "Offer Claude models through your own Claude Code login (the "
+            "claude-agent provider, like OpenCode's Claude Agent): Vibe runs your "
+            "installed claude program with Vibe's tools and permissions. Install "
+            "Claude Code and run `claude auth login` first; needs a build with the "
+            "claude-agent feature. Check that your Claude plan's terms allow use "
+            "through a third-party tool."
+        ),
+    )
+    # Fork feature (AGENTS.md "Fork features"): the models.dev fallback.
+    models_dev_fallback: Annotated[bool, WithReplaceMerge()] = Field(
+        default=True,
+        description=(
+            "Look up the context window of a model that neither its config, its "
+            "provider's catalogue nor Vibe's known-model table describes on "
+            "models.dev (fetched at most once per boot, a plain request with no "
+            "user data), instead of guessing 262,144 tokens. Off sends no request "
+            "to models.dev."
+        ),
+    )
     show_thinking_nodes: Annotated[bool, WithReplaceMerge()] = True
     show_subagent_status_list: Annotated[bool, WithReplaceMerge()] = Field(
         default=True,

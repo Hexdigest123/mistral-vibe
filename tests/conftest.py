@@ -143,6 +143,18 @@ def _no_provider_model_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_models_dev(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Fork feature: the models.dev context-window fallback never reaches the
+    # network in tests, and each test starts with it off and nothing loaded; a
+    # test of it sets its own fetcher and switch.
+    from vibe.core.models import models_dev
+
+    monkeypatch.setattr(models_dev, "api_fetcher", None)
+    monkeypatch.setattr(models_dev._state, "enabled", False)
+    models_dev.clear()
+
+
+@pytest.fixture(autouse=True)
 def _no_billing_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     # Account reads never ask the billing API over the network; a test of the
     # plan or budget passes its own gateway.

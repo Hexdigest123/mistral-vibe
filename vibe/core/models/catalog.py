@@ -38,6 +38,10 @@ class DiscoveredModel(BaseModel):
     display_name: str | None = None
     supports_images: bool | None = None
     max_context_length: int | None = None
+    # Fork feature (AGENTS.md "Fork features"): the Claude Agent provider lists
+    # each model's effort levels; HTTP endpoints leave these unset.
+    thinking: str | None = None
+    thinking_levels: list[str] | None = None
 
 
 @dataclass(slots=True)

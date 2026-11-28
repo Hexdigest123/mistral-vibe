@@ -1,0 +1,63 @@
+[
+ {
+  "method": "session/turn/enqueue",
+  "params": {
+   "entries": [
+    {
+     "annotations": {},
+     "content": [
+      {
+       "text": "hi",
+       "type": "text"
+      }
+     ],
+     "entryId": "<client-message-id>",
+     "role": "user"
+    }
+   ],
+   "idempotencyKey": "<client-message-id>",
+   "sessionId": "00000000-0000-4000-8000-000000000001"
+  }
+ },
+ {
+  "method": "feedback/shouldShow",
+  "params": {
+   "pendingUserMessages": 1,
+   "sessionId": "00000000-0000-4000-8000-000000000001"
+  }
+ },
+ {
+  "method": "config/write",
+  "params": {
+   "ops": [
+    {
+     "op": "set",
+     "path": "/models/mistral-medium-3.5/max_context_length",
+     "targetLayer": null,
+     "value": 256000
+    },
+    {
+     "op": "set",
+     "path": "/models/mistral-medium-3.5/max_context_length",
+     "targetLayer": "overrides",
+     "value": 256000
+    },
+    {
+     "op": "set",
+     "path": "/models/mistral-medium-3.5/auto_compact_threshold",
+     "targetLayer": null,
+     "value": 232000
+    },
+    {
+     "op": "set",
+     "path": "/models/mistral-medium-3.5/auto_compact_threshold",
+     "targetLayer": "overrides",
+     "value": 232000
+    }
+   ],
+   "reason": "context window",
+   "reloadRuntime": false,
+   "sessionId": "00000000-0000-4000-8000-000000000001"
+  }
+ }
+]

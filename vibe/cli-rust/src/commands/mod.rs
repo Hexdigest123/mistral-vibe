@@ -7,6 +7,8 @@ pub mod clear;
 #[allow(clippy::module_inception)]
 mod commands;
 pub mod compact;
+// Fork feature (AGENTS.md "Fork features"): `/context set <tokens>`.
+pub mod context_set;
 pub mod deferred;
 mod dispatch;
 pub mod event;

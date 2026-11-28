@@ -211,6 +211,9 @@ from mistralai_vibe_local_harness.vibe._turn_queue import (
     QueuedTurnRecord,
     SessionTurnQueue,
 )
+from mistralai_vibe_local_harness.vibe.adapters._claude_agent_scope import (
+    close_claude_agent_session,  # Fork feature (AGENTS.md "Fork features")
+)
 from mistralai_vibe_local_harness.vibe.plugins import (
     SessionPluginBinding,
     SessionPluginProvider,
@@ -3251,6 +3254,12 @@ class UnifiedHarnessSessionBackend:  # noqa: PLR0904 - implements app-server ses
                 await mcp_runtime.aclose()
             except BaseException as exc:
                 errors.append(exc)
+        # Fork feature (AGENTS.md "Fork features"): stop the session's Claude
+        # Code process, if a Claude Agent model ran in it.
+        try:
+            await close_claude_agent_session(self._session_id)
+        except BaseException as exc:
+            errors.append(exc)
         connector_runtime = self._connector_runtime
         self._connector_runtime = None
         if connector_runtime is not None:

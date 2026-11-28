@@ -15,7 +15,7 @@ another owner) disables the cache rather than trusting what it holds.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 import contextlib
 import getpass
 import hashlib
@@ -146,6 +146,68 @@ async def locked() -> AsyncIterator[None]:
     handle = await asyncio.to_thread(open, directory / LOCK_FILE_NAME, "a")
     try:
         await asyncio.to_thread(fcntl.flock, handle.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        handle.close()
+
+
+def read_private_file(name: str) -> bytes | None:
+    """``name`` in the cache directory, or ``None`` when missing or untrusted."""
+    path = cache_dir() / name
+    if not _private_dir(path.parent, create=False):
+        return None
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def write_private_file(name: str, text: str) -> bool:
+    """Replace ``name`` in the cache directory atomically; whether it was written."""
+    path = cache_dir() / name
+    if not _private_dir(path.parent, create=True):
+        return False
+    tmp: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            delete=False,
+        ) as handle:
+            tmp = handle.name
+            handle.write(text)
+        os.replace(tmp, path)
+    except OSError as exc:
+        logger.debug("Could not write cache file path=%s error=%s", path, exc)
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+        return False
+    return True
+
+
+@contextlib.contextmanager
+def file_lock(name: str) -> Iterator[None]:
+    """Hold the lock file ``name`` in the cache directory, blocking this thread.
+
+    Each user of the cache directory takes its own file, so one holder never
+    waits on another's lock (``flock`` blocks a second open in this process too).
+    """
+    directory = cache_dir()
+    if sys.platform == "win32" or not _private_dir(directory, create=True):
+        yield
+        return
+    import fcntl
+
+    try:
+        handle = open(directory / name, "a")
+    except OSError:
+        yield
+        return
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         yield
     finally:
         handle.close()

@@ -126,7 +126,8 @@ const COMMANDS: &[Command] = &[
     cmd(&["/compact"], "Compact conversation history by summarizing. Optionally pass instructions to guide the summary", false).args("[instructions]").drops_queue().deferred(),
     cmd(&["/exit", ":q", ":quit", "exit", "quit"], "Exit the application", true),
     cmd(&["/status"], "Display agent statistics and model and provider details", true),
-    cmd(&["/context"], "Show what fills the context window (system prompt, skills, conversation)", true),
+    // Fork feature (AGENTS.md "Fork features"): `set <tokens>` sets the active model's window.
+    cmd(&["/context"], "Show what fills the context window (system prompt, skills, conversation); /context set <tokens> sets the active model's window (200000, 256k, 1m)", true).args("[set <tokens>]"),
     cmd(&["/whoami"], "Display the Mistral signed-in user, workspace, and plan", true),
     cmd(&["/proxy-setup"], "Configure proxy and SSL certificate settings", true).after_jobs(),
     cmd(&["/cd"], "Move this session to another folder, keeping the conversation", false).args("[path]"),

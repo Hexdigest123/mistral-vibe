@@ -30,13 +30,16 @@ Mistral Vibe is an open-source coding agent for your terminal. Describe what you
 - More `Ctrl+X` chord keys (see [Ctrl+X chords and prompt stash](#ctrlx-chords-and-prompt-stash)): `m` model picker, `c` settings, `s` stash the draft, `p` pop it, `t` conversation mode (WIP, heavily unreliable — see [Conversation mode](#conversation-mode-wip))
 - Prompt stash (see [Ctrl+X chords and prompt stash](#ctrlx-chords-and-prompt-stash)): `/stash`, `/stash list` and `/pop`, last in first out, like OpenCode
 - TTFT and tok/s in the bottom bar (see [TTFT and TPS](#ttft-and-tps)): time to first token and tokens per second next to the usage and context gauges, like OpenCode's TUI
+- `/context set <tokens>` (see [Setting the context window](#setting-the-context-window)): set the active model's context window at any time, e.g. `/context set 1m` or `/context set 256k`
+- models.dev fallback for unknown context windows (see [Setting the context window](#setting-the-context-window)): for any provider, a model whose window nothing else knows takes the one [models.dev](https://models.dev) lists instead of a 262,144-token guess. On by default (`models_dev_fallback`)
 - On Linux, child processes Vibe starts (MCP stdio servers, hooks, background processes) carry `PR_SET_PDEATHSIG`, so the kernel kills them if the app-server dies — no more orphaned `node`/shell processes after a `SIGKILL`
 - Builds to `vibes` instead of `vibe` (for my personal testing); `make build` first asks which optional features to bundle (see [Building `vibes`](#building-vibes))
+- Claude Agent provider (see [Claude Agent provider](#claude-agent-provider)): run Claude models in Vibe through your own Claude Code login, like OpenCode's "Claude Agent", with Vibe's tools and permissions. Optional: off by default, and only in builds with the `claude-agent` feature
 - Optional telemetry kill switch `disable_all_telemetry` (see [Telemetry kill switch](#telemetry-kill-switch)): **off by default**, so installing this fork changes nothing; when you enable it, ALL telemetry is disabled and locally stored telemetry is deleted. It is flagged DANGEROUS in the settings (ban risk, see below)
 
 **Where to find the settings**
 
-- In the CLI: `/config` opens the settings screen (type `/` to search, e.g. `/telemetry`); every setting can also be edited there and is written to `~/.vibe/config.toml`. Settings are grouped into sections (Popular, Fork features, Models, Subagents, MCP & connectors, Appearance, Telemetry & logging, …) and shown by readable name (`Max concurrent subagents`); search matches both that name and the raw key (`max_concurrent_subagents`), and the editor shows the key so you can find it in the TOML. This fork's own settings (`disable_all_telemetry`, `enable_session_tabs`) get a "Fork features" section at the top
+- In the CLI: `/config` opens the settings screen (type `/` to search, e.g. `/telemetry`); every setting can also be edited there and is written to `~/.vibe/config.toml`. Settings are grouped into sections (Popular, Fork features, Models, Subagents, MCP & connectors, Appearance, Telemetry & logging, …) and shown by readable name (`Max concurrent subagents`); search matches both that name and the raw key (`max_concurrent_subagents`), and the editor shows the key so you can find it in the TOML. This fork's own settings (`disable_all_telemetry`, `enable_session_tabs`, `claude_agent_enabled`, …) get a "Fork features" section at the top
 - Or edit the TOML directly: `~/.vibe/config.toml` (user-wide) or `.vibe/config.toml` in a trusted project
 - `/model` lists the models, with fzf search and `/model refresh`
 
@@ -102,6 +105,27 @@ The stash is a last-in, first-out stack kept for the life of the process (shared
 
 Turn it on with `conversation_mode_enabled` in `/voice`, then `Ctrl+X` `t` starts a hands-free voice conversation with a Mistral voice agent. The agent hands tasks to the coding agent (`run_task`/`wait_for_task`/`cancel_task`), and those prompts run through the ordinary queue, so approvals and smart-approve apply; the previous approval policy is restored when the conversation ends. The voice session is hosted by the app server and starts only when you enter the mode.
 
+**Claude Agent provider**
+
+Use Anthropic's Claude models from Vibe without switching harnesses. Like OpenCode's Claude Agent provider, Vibe runs **your own installed `claude` program** (Claude Code) through the Claude Agent SDK, with whatever login it has: a Claude subscription, an API key or a cloud account. Vibe never reads your Claude credentials.
+
+1. Install Claude Code and sign in once: `claude auth login`.
+2. Build with the feature: `FEATURES=claude-agent make build` (or pick it in the `make build` chooser; from a source checkout, `uv sync --extra claude-agent`). It is **off by default** and adds only the SDK's Python code, not its bundled CLI.
+3. Turn on `claude_agent_enabled` in `/config` (Fork features), or:
+
+```toml
+# ~/.vibe/config.toml
+claude_agent_enabled = true
+```
+
+A `claude-agent` provider then appears in `/model` with every model your Claude Code offers (listed from its own model list, with each model's effort levels and context window; `/model refresh` lists them again). A model without its own `auto_compact_threshold` compacts as late as its window allows (976K on a 1M model) instead of at the generic 256K.
+
+- **Vibe stays in charge.** Claude Code's built-in tools, settings files, CLAUDE.md, hooks, skills and MCP servers are all off. Claude sees Vibe's tools (as `mcp__vibe__<tool>`), and every call runs through Vibe's approvals, permissions and hooks. Vibe's history, compaction, subagents, session tabs and `/rewind` work as with any model.
+- One Claude Code process per session, kept running between turns so the prompt cache is reused, stopped after 5 idle minutes and resumed on the next message. History Claude has not seen (another model's turns, a compaction summary) is sent once as a checkpoint.
+- Titles and other side calls run as one-off Claude Code calls without tools. Cost shows as $0 (the discovered models carry no prices); set prices on the model in `[[models]]` if you pay per token.
+- `VIBE_CLAUDE_PATH` points at a `claude` program elsewhere on your machine.
+- **Terms.** Anthropic's Agent SDK documentation says third-party developers may not offer claude.ai login or rate limits in their products without approval. Check that your plan's terms allow this use. An API key login (`ANTHROPIC_API_KEY` for Claude Code) is billed per token.
+
 **Session tabs**
 
 Open several sessions side by side in one window. When more than one tab is open, a tab bar shows above the conversation:
@@ -125,9 +149,15 @@ enable_session_tabs = false
 
 The bottom bar shows the current (or last) turn's generation pace after the context gauge: `0.8s ttft · 20.0 tok/s`. TTFT is measured from the turn starting to the first streamed token; tok/s is the output tokens divided by the time from the first to the last streamed token — while streaming it is estimated from the streamed characters (chars/4), and the exact completion token count replaces it once the turn's stats arrive.
 
+**Setting the context window**
+
+`/context set <tokens>` sets the active model's context window: a plain number (`1000000`) or a `k`/`m` suffix (`256k`, `1m`, `1.5m`; k = 1,000, m = 1,000,000). It saves `max_context_length` and moves `auto_compact_threshold` as close to the window as Vibe allows (the window minus room for the summary, at most 24k: `1m` compacts at 976k) on that model's entry in `~/.vibe/config.toml`, and applies both to the current session at once. The ctx gauge, `/context` and auto-compaction all follow. Typed while a turn runs, it is applied when the turn ends. Plain `/context` still shows the breakdown.
+
+When you set no window, Vibe takes it from the provider's model catalogue (Mistral, Anthropic) or its own table of known models. If neither knows the model, Vibe looks it up on [models.dev](https://models.dev) as a last resort, instead of guessing 262,144 tokens. It fetches `https://models.dev/api.json` at most once per boot (a plain request with no user data, cached in `/tmp/vibe-<uid>/models-dev.json`) and never retries a failed fetch in the same process. Claude Agent models use it before their 1M default. Turn it off with `models_dev_fallback = false` (in `/config` under Fork features); off sends no request to models.dev.
+
 **Building `vibes`**
 
-`make build` builds the Rust TUI and the PyInstaller app-server from source and offers to install them as `~/.local/bin/vibes`. Before building it asks which optional features to bundle; today the only one is `voice-agents` (conversation mode, WIP — off by default, so a plain build does not include it). Decide without asking with `make features` or `FEATURES=a,b|all|none make build`; the choice is kept in `.build-features.json`. New optional features are one entry in `pyinstaller/build_features.py`.
+`make build` builds the Rust TUI and the PyInstaller app-server from source and offers to install them as `~/.local/bin/vibes`. Before building it asks which optional features to bundle: `voice-agents` (conversation mode, WIP) and `claude-agent` (the [Claude Agent provider](#claude-agent-provider)), both off by default, so a plain build includes neither. Decide without asking with `make features` or `FEATURES=a,b|all|none make build`; the choice is kept in `.build-features.json`. New optional features are one entry in `pyinstaller/build_features.py`.
 
 **Telemetry kill switch**
 
