@@ -135,6 +135,9 @@ class ConfigResource:
         *,
         model_alias: str | None = None,
         reasoning_effort: ThinkingLevel | None = None,
+        # Fork feature (AGENTS.md "Fork features"): `vibe-acp --model` picks
+        # for one session, without making the pick the user's default.
+        session_only: bool = False,
     ) -> RuntimeMutationStatus:
         """Pick the model, and how hard it thinks, without waiting for idle.
 
@@ -155,6 +158,7 @@ class ConfigResource:
                     session_id=self._state.session_id,
                     model_alias=model_alias,
                     reasoning_effort=reasoning_effort,
+                    session_only=session_only,
                 ),
             ),
         )

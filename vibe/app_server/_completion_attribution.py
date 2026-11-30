@@ -11,11 +11,16 @@ runtime config.
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
+# Fork feature (AGENTS.md "Fork features"): the kill switch strips attribution.
+from vibe.core.config._telemetry_kill_switch import request_attribution_allowed
 from vibe.core.telemetry.build_metadata import build_request_metadata
 from vibe.core.telemetry.send import TelemetryClient
 from vibe.core.telemetry.types import LaunchContext, TelemetryCallType
+
+if TYPE_CHECKING:
+    from vibe.core.config.vibe_schema import VibeConfigSchema
 
 # One session's request attribution, resolved per completion from its purpose
 # and its iteration within the turn. ``classify`` and ``title`` name the
@@ -60,6 +65,7 @@ def build_completion_attribution(
     launch_context: LaunchContext | None,
     *,
     message_id_getter: MessageIdSource | None = None,
+    config_getter: Callable[[], VibeConfigSchema] | None = None,
 ) -> CompletionAttributionSource:
     """One session's Vibe attribution, shaped as a provider request's ``metadata``.
 
@@ -68,11 +74,21 @@ def build_completion_attribution(
     ``message_id_getter`` is read live so the attribution picks up the current
     turn's user message id, matching the legacy loop's
     ``self._current_user_message_id``.
+
+    ``config_getter`` is read per request too: with ``disable_all_telemetry``
+    armed the request carries no attribution at all, from the next completion
+    after it was armed.
     """
 
     def attribution(
         purpose: Literal["agent", "compaction", "classify", "title"], iteration: int
     ) -> dict[str, str]:
+        # Fork feature (AGENTS.md "Fork features"): the kill switch covers the
+        # attribution every provider request would otherwise carry.
+        if config_getter is not None and not request_attribution_allowed(
+            config_getter()
+        ):
+            return {}
         metadata = build_request_metadata(
             launch_context=launch_context,
             session_id=telemetry.session_id,

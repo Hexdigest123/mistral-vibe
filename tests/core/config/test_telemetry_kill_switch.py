@@ -14,6 +14,10 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from tests.conftest import build_test_vibe_config
+from vibe.app_server._completion_attribution import (
+    CompletionAttributionHolder,
+    build_completion_attribution,
+)
 from vibe.app_server._config_introspect import build_field_wires
 from vibe.core.config._self_hosted import crash_reports_allowed, experiments_allowed
 from vibe.core.config._telemetry_kill_switch import (
@@ -21,6 +25,7 @@ from vibe.core.config._telemetry_kill_switch import (
     KILL_SWITCH_FIELD,
     disarms_kill_switch_off_only,
     purge_local_telemetry,
+    request_attribution_allowed,
     telemetry_active,
     telemetry_kill_switch_active,
     without_kill_switch_disarms,
@@ -32,6 +37,7 @@ from vibe.core.paths import (
     LOG_FILE,
 )
 from vibe.core.telemetry.send import TelemetryClient
+from vibe.core.telemetry.types import LaunchContext
 
 _original_send_telemetry_event = TelemetryClient.send_telemetry_event
 
@@ -82,6 +88,59 @@ def test_telemetry_client_sends_nothing_with_the_kill_switch_on(
 
     assert not client.is_active()
     client._client.post.assert_not_called()
+
+
+def test_kill_switch_strips_the_attribution_of_the_next_provider_request() -> None:
+    live = [build_test_vibe_config(enable_telemetry=True)]
+    holder = CompletionAttributionHolder()
+    holder.bind(
+        build_completion_attribution(
+            TelemetryClient(
+                config_getter=lambda: live[0], session_id_getter=lambda: "session-1"
+            ),
+            LaunchContext(
+                agent_entrypoint="cli",
+                agent_version="1.0.0",
+                client_name="vibe_cli",
+                client_version="1.0.0",
+            ),
+            message_id_getter=lambda: "message-1",
+            config_getter=lambda: live[0],
+        )
+    )
+    purposes = ("agent", "compaction", "classify", "title")
+
+    before = holder.metadata("agent", 0)
+    assert before["session_id"] == "session-1"
+    assert before["message_id"] == "message-1"
+    assert {"os", "arch", "os_version", "version", "client_name"} <= set(before)
+
+    # Armed mid-session: the very next request of every purpose carries nothing,
+    # which the Harness sends as a request without a ``metadata`` field.
+    live[0] = build_test_vibe_config(enable_telemetry=True, disable_all_telemetry=True)
+    assert [holder.metadata(purpose, 0) for purpose in purposes] == [{}] * 4
+
+    live[0] = build_test_vibe_config(enable_telemetry=True)
+    assert holder.metadata("agent", 0) == before
+
+
+def test_enable_telemetry_off_alone_keeps_the_request_attribution() -> None:
+    # The kill switch is the "everything" lever; enable_telemetry = false keeps
+    # upstream's behavior, so requests still look like Vibe requests.
+    config = build_test_vibe_config(enable_telemetry=False)
+    assert not telemetry_active(config)
+    assert request_attribution_allowed(config)
+    attribution = build_completion_attribution(
+        TelemetryClient(
+            config_getter=lambda: config, session_id_getter=lambda: "session-1"
+        ),
+        None,
+        config_getter=lambda: config,
+    )
+    assert attribution("agent", 0)["session_id"] == "session-1"
+    assert not request_attribution_allowed(
+        build_test_vibe_config(disable_all_telemetry=True)
+    )
 
 
 def test_project_and_agent_layers_may_not_disarm_the_kill_switch() -> None:

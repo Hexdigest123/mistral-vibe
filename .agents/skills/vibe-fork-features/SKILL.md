@@ -1,6 +1,6 @@
 ---
 name: vibe-fork-features
-description: The features only this fork of Mistral Vibe has (fzf list search, discover providers with a boot cache, /model refresh, Linux clipboard image paste, image-read vision fallback, make build -> vibes) - their behavior contracts, where they live, how they hook into upstream code, and how to re-implement them when an upstream merge rewrites their area. Use before any upstream merge or conflict resolution, before refactoring or deleting code in the files listed here, and whenever a guard test in tests/test_fork_features.py fails.
+description: The features only this fork of Mistral Vibe has (fzf list search, discover providers with a boot cache, /model refresh, Linux clipboard image paste, image-read vision fallback, make build -> vibes, vibes-acp for editors) - their behavior contracts, where they live, how they hook into upstream code, and how to re-implement them when an upstream merge rewrites their area. Use before any upstream merge or conflict resolution, before refactoring or deleting code in the files listed here, and whenever a guard test in tests/test_fork_features.py fails.
 metadata:
   display-name: Vibe Fork Features
   short-description: Contracts, file map and rebuild steps for the fork-only features
@@ -663,6 +663,62 @@ Rebuild: if upstream rewrites `_compile_profile` or the profile layers, keep
 "models.dev only where the window would be the default guess", passed in as
 the explicit window, fetching only off the event loop. Never edit the Harness
 `completion_profile/compile.py` twin for it.
+
+## 14. `vibes-acp`: the ACP agent build with every model vibes has
+
+Contract:
+- `acp` is a `make build` chooser feature (`pyinstaller/build_features.py`,
+  `default=False`, no uv extra). When chosen, `make build` builds
+  `vibe-acp.spec` after `cargo build` (`VIBE_ACP_RUST_TUI` points at the
+  `vibe-rs` just built, which `vibe-acp --setup` runs), and `make install`
+  (also run by the build's install prompt) calls `install_acp`: the onedir
+  bundle goes to `~/.local/lib/vibes/vibe-acp-dir/` behind a
+  `~/.local/bin/vibes-acp` wrapper that unsets `VIBE_APP_SERVER_CMD`/`_CWD`.
+  `build_features.py has <id>` exits 0 when the saved choice has the feature.
+- The app server runs inside the ACP process, so `vibe-acp.spec` takes what
+  `vibe-app-server.spec` forces in (`socksio`, the backend adapter) and the
+  other chosen features (`selected_features()`: `claude-agent` collects the
+  SDK's submodules only, never its bundled CLI). Without a saved choice
+  (upstream CI) nothing extra is bundled.
+- The ACP `model` config option lists `ConfigView.models` (custom
+  `[[models]]`, `discover = true` providers' models, Claude Agent models, the
+  catalog), each option's description `<id> (<provider>)` when the provider
+  is known (`vibe/acp/utils.py` `_model_description`).
+- `vibe-acp --model <alias>` (`launch_model_arg`: blank refused by argparse)
+  reaches `run_acp_server(launch_model=)` → `VibeAcpAgent(launch_model=)`.
+  Every `new_session` (not `load_session`: a resumed session keeps its own
+  model) then calls `start_on_launch_model`: `config/model/write` with
+  `session_only=True` (`ConfigResource.write_model(session_only=)`), which
+  lands in the session's overrides layer and never in config.toml; catalog
+  aliases resolve. An alias the config does not offer closes the session and
+  fails `session/new` with `ConfigurationError("vibe-acp --model <alias>:
+  Unknown model: … Available: …")` instead of the silent default fallback.
+  Never route it through `VIBE_ACTIVE_MODEL`: the environment layer sits
+  above the user layer an editor's pick writes, so the pick would not stick.
+- An editor's later pick (`set_config_option model`, a default write) must
+  show at once: `_write_config` mirrors an active-model write into the
+  overrides layer when the session has a model pin **or** an override
+  (`override_active_model(orchestrator)`); before, a session-only pick left
+  an override without a pin, and the next pick's answer still reported the
+  shadowed model until a reload.
+
+Map: `vibe/acp/_launch_model.py` (all fork logic); hooks marked `Fork
+feature (AGENTS.md "Fork features")` in `vibe/acp/entrypoint.py`
+(`--model`, `run_acp_server(launch_model=)`), `vibe/acp/agent.py`
+(`VibeAcpAgent.__init__`, `new_session`, `run_acp_server`),
+`vibe/acp/utils.py` (`_model_description`),
+`vibe/app_server/_runtime_resources.py` (`write_model(session_only=)`),
+`vibe/app_server/_unified_harness_backend_adapter.py` (`_write_config`);
+`Makefile` (`ACP_SPEC`, `build`, `install`, `install_acp`), `vibe-acp.spec`,
+`pyinstaller/build_features.py` (`acp`, `has`). README.md "ACP agent for
+editors", `docs/acp-setup.md`.
+
+Guards: `tests/acp/test_custom_models.py`, `tests/test_fork_features.py`.
+
+Rebuild: if upstream rewrites the ACP session start, apply the launch model
+as a session-only pick right after `session/new` creates the session (or via
+`session/start`'s `model` + `session_only`), and keep a later default pick
+moving the session override in the same write.
 
 ## Adding a fork feature
 

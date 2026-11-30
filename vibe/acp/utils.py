@@ -16,7 +16,7 @@ from acp.schema import (
     ToolCallStart,
 )
 
-from vibe.app_server.config import ConfigView, ProxySettingsView
+from vibe.app_server.config import ConfigView, ModelConfigView, ProxySettingsView
 from vibe.app_server.models import (
     AgentSummary,
     AgentType,
@@ -190,13 +190,21 @@ def build_model_config(config: ConfigView) -> SessionConfigOptionSelect:
         type="select",
         options=[
             SessionConfigSelectOption(
-                value=model.alias, name=model.display_name, description=model.name
+                value=model.alias,
+                name=model.display_name,
+                description=_model_description(model),
             )
             for model in config.models
             # ACP has no upsell, and a turn on a locked model is refused.
             if model.requires is None
         ],
     )
+
+
+def _model_description(model: ModelConfigView) -> str:
+    # Fork feature (AGENTS.md "Fork features"): the provider, as /model shows
+    # it, tells custom and discovered models of the same id apart.
+    return f"{model.name} ({model.provider})" if model.provider else model.name
 
 
 def make_thinking_response(config: ConfigView) -> SessionConfigOptionSelect:

@@ -37,6 +37,8 @@ SETUP_APP_SERVER_FLAG = "--setup-app-server"
 @dataclass
 class Arguments:
     setup: bool
+    # Fork feature (AGENTS.md "Fork features"): `vibe-acp --model <alias>`.
+    model: str | None = None
 
 
 def parse_arguments() -> Arguments:
@@ -45,8 +47,20 @@ def parse_arguments() -> Arguments:
         "-v", "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument("--setup", action="store_true", help="Setup API key and exit")
+    # Fork feature (AGENTS.md "Fork features"): `vibe-acp --model <alias>`.
+    from vibe.acp._launch_model import launch_model_arg
+
+    parser.add_argument(
+        "--model",
+        metavar="ALIAS",
+        type=launch_model_arg,
+        help=(
+            "Start sessions on this model: any alias vibe lists, custom and "
+            "discovered models included (the editor can still switch)"
+        ),
+    )
     args = parser.parse_args()
-    return Arguments(setup=args.setup)
+    return Arguments(setup=args.setup, model=args.model)
 
 
 def _run_setup() -> None:
@@ -145,7 +159,11 @@ def main() -> None:
     # on the live protocol.
     try:
         require_experimental_harness()
-        run_acp_server(environ_before_dotenv_load=environ_before_dotenv_load)
+        run_acp_server(
+            environ_before_dotenv_load=environ_before_dotenv_load,
+            # Fork feature (AGENTS.md "Fork features"): `vibe-acp --model <alias>`.
+            launch_model=args.model,
+        )
     except ExperimentalHarnessUnavailableError as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)

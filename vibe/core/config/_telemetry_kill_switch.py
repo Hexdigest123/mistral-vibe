@@ -58,6 +58,17 @@ def telemetry_active(config: VibeConfigSchema) -> bool:
     return config.enable_telemetry and not telemetry_kill_switch_active(config)
 
 
+def request_attribution_allowed(config: VibeConfigSchema) -> bool:
+    """Whether a provider request may carry Vibe's attribution ``metadata``
+    (session and message ids, call type, OS, versions, plan, client, terminal).
+
+    Only the kill switch strips it. ``enable_telemetry = false`` alone keeps it,
+    as upstream does: a request without it no longer looks like a Vibe request,
+    which is part of the ban risk the kill switch is labelled with.
+    """
+    return not telemetry_kill_switch_active(config)
+
+
 def ignored_kill_switch_disarm_warning(layer_name: str) -> str:
     return (
         f"{KILL_SWITCH_OFF_ONLY_LAYERS[layer_name]} sets "

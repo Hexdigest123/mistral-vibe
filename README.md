@@ -34,6 +34,7 @@ Mistral Vibe is an open-source coding agent for your terminal. Describe what you
 - models.dev fallback for unknown context windows (see [Setting the context window](#setting-the-context-window)): for any provider, a model whose window nothing else knows takes the one [models.dev](https://models.dev) lists instead of a 262,144-token guess. On by default (`models_dev_fallback`)
 - On Linux, child processes Vibe starts (MCP stdio servers, hooks, background processes) carry `PR_SET_PDEATHSIG`, so the kernel kills them if the app-server dies — no more orphaned `node`/shell processes after a `SIGKILL`
 - Builds to `vibes` instead of `vibe` (for my personal testing); `make build` first asks which optional features to bundle (see [Building `vibes`](#building-vibes))
+- `vibes-acp`, an ACP agent for editors (slop.nvim, Zed, JetBrains, avante.nvim) built from this checkout, with every model `vibes` has, custom and discovered models included; `vibes-acp --model <alias>` picks the model (see [ACP agent for editors](#acp-agent-for-editors-vibes-acp)). Optional: the `acp` build feature, off by default
 - Claude Agent provider (see [Claude Agent provider](#claude-agent-provider)): run Claude models in Vibe through your own Claude Code login, like OpenCode's "Claude Agent", with Vibe's tools and permissions. Optional: off by default, and only in builds with the `claude-agent` feature
 - Optional telemetry kill switch `disable_all_telemetry` (see [Telemetry kill switch](#telemetry-kill-switch)): **off by default**, so installing this fork changes nothing; when you enable it, ALL telemetry is disabled and locally stored telemetry is deleted. It is flagged DANGEROUS in the settings (ban risk, see below)
 
@@ -157,7 +158,20 @@ When you set no window, Vibe takes it from the provider's model catalogue (Mistr
 
 **Building `vibes`**
 
-`make build` builds the Rust TUI and the PyInstaller app-server from source and offers to install them as `~/.local/bin/vibes`. Before building it asks which optional features to bundle: `voice-agents` (conversation mode, WIP) and `claude-agent` (the [Claude Agent provider](#claude-agent-provider)), both off by default, so a plain build includes neither. Decide without asking with `make features` or `FEATURES=a,b|all|none make build`; the choice is kept in `.build-features.json`. New optional features are one entry in `pyinstaller/build_features.py`.
+`make build` builds the Rust TUI and the PyInstaller app-server from source and offers to install them as `~/.local/bin/vibes`. Before building it asks which optional features to bundle: `voice-agents` (conversation mode, WIP), `claude-agent` (the [Claude Agent provider](#claude-agent-provider)) and `acp` (the [`vibes-acp` editor agent](#acp-agent-for-editors-vibes-acp)), all off by default, so a plain build includes none of them. Decide without asking with `make features` or `FEATURES=a,b|all|none make build`; the choice is kept in `.build-features.json`. New optional features are one entry in `pyinstaller/build_features.py`.
+
+**ACP agent for editors (`vibes-acp`)**
+
+Pick `acp` in the `make build` chooser (or `FEATURES=acp,claude-agent make build`) and the build also installs `~/.local/bin/vibes-acp`: this checkout's `vibe-acp`, an [Agent Client Protocol](https://agentclientprotocol.com) agent for slop.nvim, Zed, JetBrains, avante.nvim and other ACP clients, bundling the other features you chose. It reads the same `~/.vibe/config.toml` as `vibes`, so its model list is the one `/model` shows: your custom `[[models]]`, every `discover = true` provider's models and, with `claude_agent_enabled`, the Claude Agent models. Each option is labelled `<id> (<provider>)`.
+
+`vibes-acp --model <alias>` starts every new session on that model, using any alias `/model` lists. It is a session-only pick, never written to `config.toml`, and an alias Vibe does not offer fails the session with the list of available models. The editor can still switch models. For example, in slop.nvim:
+
+```lua
+ai = { agents = { vibe = { cmd = { "vibes-acp", "--model", "mistral-large-4" } } } },
+edit = { agent = "vibe" },
+```
+
+More editors are in [docs/acp-setup.md](docs/acp-setup.md); use `vibes-acp` as the command.
 
 **Telemetry kill switch**
 

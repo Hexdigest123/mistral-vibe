@@ -394,6 +394,7 @@ from vibe.app_server._session_model import (
     clear_session_active_model_override,
     model_default_thinking,
     model_thinking_is_session_writable,
+    override_active_model,
     set_session_active_model_override,
     set_session_reasoning_effort_override,
     with_session_active_model_write,
@@ -5734,6 +5735,9 @@ class UnifiedHarnessBackendHostAdapter:  # noqa: PLR0904 - implements app-server
                 telemetry,
                 telemetry_launch_context,
                 message_id_getter=lambda: message_id_holder[0],
+                # Fork feature (AGENTS.md "Fork features"): the kill switch,
+                # read per request, strips the attribution.
+                config_getter=lambda: context.config_orchestrator.config,
             ),
             worktree_housekeeping=self._worktree_housekeeping,
         )
@@ -11427,7 +11431,14 @@ class UnifiedHarnessBackendAdapter(  # noqa: PLR0904 - implements app-server ses
         self._require_no_session_rewrite()
         apply_derivation = self._apply_written_config
         orchestrator = self._context.config_orchestrator
-        session_model_pinned = self._session.pin(SessionPin.ACTIVE_MODEL) is not None
+        # Fork feature (AGENTS.md "Fork features"): a session-only pick (as
+        # `vibe-acp --model` makes) holds the override layer without a pin; a
+        # later pick must move it in this write, or its answer reports the
+        # model the override still shadows it with.
+        session_model_pinned = (
+            self._session.pin(SessionPin.ACTIVE_MODEL) is not None
+            or override_active_model(orchestrator) is not None
+        )
         update_session_override = (
             session_model_pinned and active_model_override_write_requested(params.ops)
         )

@@ -71,6 +71,7 @@ from acp.schema import (
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from vibe import __version__
+from vibe.acp._launch_model import start_on_launch_model
 from vibe.acp.acp_logger import acp_message_observer
 from vibe.acp.auth import (
     AcpAuthController,
@@ -491,8 +492,11 @@ class VibeAcpAgent(AcpAgent):
         credentials_persister: CredentialsPersister | None = None,
         tenant_domain_resolver: TenantDomainResolver | None = None,
         environ_before_dotenv_load: Mapping[str, str] | None = None,
+        # Fork feature (AGENTS.md "Fork features"): `vibe-acp --model <alias>`.
+        launch_model: str | None = None,
     ) -> None:
         self.sessions: dict[str, AcpSession] = {}
+        self._launch_model = launch_model
         self.client_capabilities: ClientCapabilities | None = None
         self.client_info: Implementation | None = None
         self._harness_host = LocalHarnessHost()
@@ -614,6 +618,15 @@ class VibeAcpAgent(AcpAgent):
             workspace_roots=additional_directories,
             mcp_servers=mcp_servers,
         )
+        # Fork feature (AGENTS.md "Fork features"): `vibe-acp --model <alias>`.
+        if self._launch_model is not None:
+            try:
+                await start_on_launch_model(
+                    session.app_server.resources.config, self._launch_model
+                )
+            except ConfigurationError:
+                await self._close_session_if_present(session.id)
+                raise
         modes, _ = self._mode_state(session)
         self._send_usage_update(session)
         return NewSessionResponse(
@@ -1894,9 +1907,14 @@ def _terminate_server(server: asyncio.Task[None]) -> None:
 
 
 def run_acp_server(
-    *, environ_before_dotenv_load: Mapping[str, str] | None = None
+    *,
+    environ_before_dotenv_load: Mapping[str, str] | None = None,
+    # Fork feature (AGENTS.md "Fork features"): `vibe-acp --model <alias>`.
+    launch_model: str | None = None,
 ) -> None:
-    agent = VibeAcpAgent(environ_before_dotenv_load=environ_before_dotenv_load)
+    agent = VibeAcpAgent(
+        environ_before_dotenv_load=environ_before_dotenv_load, launch_model=launch_model
+    )
     previous_sigterm_handler = signal.getsignal(signal.SIGTERM)
     server: asyncio.Task[None] | None = None
     terminating = False

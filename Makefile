@@ -1,6 +1,7 @@
 # Local fork helpers: `make build` builds a standalone from the current source
 # (all patches included) and offers to install it as ~/.local/bin/vibes: the
-# Rust TUI (vibe-rs) plus the PyInstaller vibe-app-server bundle it launches.
+# Rust TUI (vibe-rs) plus the PyInstaller vibe-app-server bundle it launches,
+# and with the `acp` build feature the vibe-acp bundle as ~/.local/bin/vibes-acp.
 # The Unified Harness is the only backend, so the installed binary needs no
 # flags. The targets below cover vibe/cli-rust/; run from this dir so
 # `uv run vibe-app-server` resolves.
@@ -9,6 +10,10 @@ BIN = vibe/cli-rust/target/release/vibe-rs
 # Standalone app-server: PyInstaller onedir bundle the wrapper points vibe-rs at.
 SPEC = vibe-app-server.spec
 DIST_DIR = dist/$(SPEC:.spec=-dir)
+# Fork feature (AGENTS.md "Fork features"): the `acp` build feature adds the
+# PyInstaller vibe-acp bundle, installed behind ~/.local/bin/vibes-acp.
+ACP_SPEC = vibe-acp.spec
+ACP_DIST_DIR = dist/$(ACP_SPEC:.spec=-dir)
 # Local install locations; override in Makefile.local if needed.
 LOCAL_BIN_DIR ?= $(HOME)/.local/bin
 LOCAL_BUNDLE_DIR ?= $(HOME)/.local/lib/vibes
@@ -35,7 +40,7 @@ QUIET ?=
 QUIET_FLAGS = $(if $(QUIET),-q,)
 NEXTEST_QUIET = $(if $(QUIET),--status-level none --final-status-level fail,)
 
-.PHONY: start run build features build_rs install build_test build_debug release fmt fmt_check lint lint_test check clean sweep test test_rust test_golden store_golden profile-stress view-stress
+.PHONY: start run build features build_rs install install_acp build_test build_debug release fmt fmt_check lint lint_test check clean sweep test test_rust test_golden store_golden profile-stress view-stress
 
 # The golden snapshot pytest run, shared by `test` and `test_golden`.
 GOLDEN_CMD = uv run --no-project --with "pyte==0.8.2" --with "rich==15.0.0" --with pytest --with pytest-timeout --with pytest-xdist \
@@ -67,19 +72,25 @@ FEATURES_CLI = uv run --no-project python pyinstaller/build_features.py
 features:       ## Choose the optional features `make build` bundles (or FEATURES=a,b|all|none)
 	$(FEATURES_CLI) select
 
-build:          ## Optional-feature chooser, then standalone build (vibe-rs + PyInstaller app-server), then offer to install it as ~/.local/bin/vibes
+build:          ## Optional-feature chooser, then standalone build (vibe-rs + PyInstaller app-server, + vibe-acp with the acp feature), then offer to install it as ~/.local/bin/vibes
 	$(FEATURES_CLI) select
 	uv sync --no-dev --group build $$($(FEATURES_CLI) extras)
 	$(PYINSTALLER) --noconfirm $(SPEC)
 	cargo build $(M) --release --bin vibe-rs $(CARGO_BUILD_FLAGS)
-	@printf 'Install this build as %s/vibes? [Y/n] ' "$(LOCAL_BIN_DIR)"; \
+	@# vibe-acp bundles the vibe-rs just built for its `--setup` wizard.
+	@if $(FEATURES_CLI) has acp; then \
+		echo "Building vibes-acp ($(ACP_SPEC))"; \
+		VIBE_ACP_RUST_TUI="$(CURDIR)/$(BIN)" $(PYINSTALLER) --noconfirm $(ACP_SPEC); \
+	fi
+	@extra=; if $(FEATURES_CLI) has acp; then extra=' and vibes-acp'; fi; \
+	printf 'Install this build as %s/vibes%s? [Y/n] ' "$(LOCAL_BIN_DIR)" "$$extra"; \
 	answer=; read -r answer < /dev/tty || true; \
 	case $$answer in \
 	n|N|no|NO) echo "Not installed. Build left in $(DIST_DIR)/ and $(BIN)" ;; \
 	*) $(MAKE) --no-print-directory install VIBES_WRAPPER_ARGS='$(VIBES_WRAPPER_ARGS)' ;; \
 	esac
 
-install:        ## Install the last standalone build as ~/.local/bin/vibes
+install:        ## Install the last standalone build as ~/.local/bin/vibes (and ~/.local/bin/vibes-acp with the acp feature)
 	@test -x $(DIST_DIR)/vibe-app-server || { echo "$(DIST_DIR)/vibe-app-server missing; run make build first" >&2; exit 1; }
 	@test -x $(BIN) || { echo "$(BIN) missing; run make build first" >&2; exit 1; }
 	mkdir -p "$(LOCAL_BUNDLE_DIR)" "$(LOCAL_BIN_DIR)"
@@ -92,6 +103,17 @@ install:        ## Install the last standalone build as ~/.local/bin/vibes
 		"$(LOCAL_BUNDLE_DIR)/$(notdir $(DIST_DIR))/vibe-app-server" "$(LOCAL_BUNDLE_DIR)/vibe-rs" "$(VIBES_WRAPPER_ARGS)" > "$(LOCAL_BIN_DIR)/vibes"
 	chmod +x "$(LOCAL_BIN_DIR)/vibes"
 	@echo "Installed: $(LOCAL_BIN_DIR)/vibes -> $(LOCAL_BUNDLE_DIR)/vibe-rs"
+	@if $(FEATURES_CLI) has acp; then $(MAKE) --no-print-directory install_acp; fi
+
+install_acp:    ## Install the last vibe-acp build as ~/.local/bin/vibes-acp (the acp build feature)
+	@test -x $(ACP_DIST_DIR)/vibe-acp || { echo "$(ACP_DIST_DIR)/vibe-acp missing; choose the acp feature (make features) and run make build" >&2; exit 1; }
+	mkdir -p "$(LOCAL_BUNDLE_DIR)" "$(LOCAL_BIN_DIR)"
+	rm -rf "$(LOCAL_BUNDLE_DIR)/$(notdir $(ACP_DIST_DIR))"
+	cp -R $(ACP_DIST_DIR) "$(LOCAL_BUNDLE_DIR)/$(notdir $(ACP_DIST_DIR))"
+	printf '#!/bin/sh\nunset VIBE_APP_SERVER_CMD VIBE_APP_SERVER_CWD\nexec "%s" "$$@"\n' \
+		"$(LOCAL_BUNDLE_DIR)/$(notdir $(ACP_DIST_DIR))/vibe-acp" > "$(LOCAL_BIN_DIR)/vibes-acp"
+	chmod +x "$(LOCAL_BIN_DIR)/vibes-acp"
+	@echo "Installed: $(LOCAL_BIN_DIR)/vibes-acp -> $(LOCAL_BUNDLE_DIR)/$(notdir $(ACP_DIST_DIR))/vibe-acp"
 
 build_rs:       ## Optimized vibe-rs release build only
 	cargo build $(M) --release $(CARGO_BUILD_FLAGS)

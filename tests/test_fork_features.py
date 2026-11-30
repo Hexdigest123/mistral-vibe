@@ -85,6 +85,7 @@ GUARD_TESTS = (
     "client-e2e/scenarios/context/context_set_busy.py",
     "tests/core/models/test_models_dev.py",
     "tests/app_server/test_models_dev_fallback.py",
+    "tests/acp/test_custom_models.py",
 )
 
 
@@ -329,3 +330,65 @@ def test_the_models_dev_fallback_stays_on_by_default_and_hooked() -> None:
     assert "models_dev.configure(" in inspect.getsource(
         config_bridge.apply_discovered_models
     ), _dropped("every config build sets the models.dev switch")
+
+
+def _build_features_module():
+    import sys
+
+    sys.path.insert(0, str(REPO / "pyinstaller"))
+    try:
+        import build_features  # pyright: ignore[reportMissingImports]
+    finally:
+        sys.path.remove(str(REPO / "pyinstaller"))
+    return build_features
+
+
+def test_make_build_offers_the_vibes_acp_agent_off_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build_features = _build_features_module()
+    feature = next((f for f in build_features.FEATURES if f.id == "acp"), None)
+    assert feature is not None and feature.default is False, _dropped(
+        "the acp build feature (off by default)"
+    )
+    choice = tmp_path / ".build-features.json"
+    choice.write_text('["acp"]\n', encoding="utf-8")
+    monkeypatch.setattr(build_features, "CHOICE_FILE", choice)
+    with pytest.raises(SystemExit) as chosen:
+        build_features.main(["build_features.py", "has", "acp"])
+    assert chosen.value.code == 0, _dropped("`build_features.py has acp`")
+
+    makefile = (REPO / "Makefile").read_text(encoding="utf-8")
+    assert "ACP_SPEC = vibe-acp.spec" in makefile, _dropped("make build -> vibe-acp")
+    build = makefile.split("\nbuild:", 1)[1].split("\ninstall:", 1)[0]
+    assert "has acp" in build and "$(ACP_SPEC)" in build, _dropped(
+        "make build builds vibe-acp.spec when the acp feature is chosen"
+    )
+    assert "$(LOCAL_BIN_DIR)/vibes-acp" in makefile, _dropped(
+        "make install installs ~/.local/bin/vibes-acp"
+    )
+    spec = (REPO / "vibe-acp.spec").read_text(encoding="utf-8")
+    assert "selected_features" in spec, _dropped(
+        "vibe-acp.spec bundles the chosen features"
+    )
+
+
+def test_vibe_acp_takes_a_launch_model_and_editor_picks_move_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vibe.acp import entrypoint
+    from vibe.acp.agent import VibeAcpAgent
+    from vibe.app_server._unified_harness_backend_adapter import (
+        UnifiedHarnessBackendAdapter,
+    )
+
+    monkeypatch.setattr("sys.argv", ["vibe-acp", "--model", "my-model"])
+    assert entrypoint.parse_arguments().model == "my-model", _dropped(
+        "vibe-acp --model <alias>"
+    )
+    agent_params = inspect.signature(VibeAcpAgent.__init__).parameters
+    assert "launch_model" in agent_params, _dropped("VibeAcpAgent(launch_model=...)")
+    write_config = inspect.getsource(UnifiedHarnessBackendAdapter._write_config)
+    assert "override_active_model(orchestrator)" in write_config, _dropped(
+        "a pick after a session-only pick moves the session override"
+    )

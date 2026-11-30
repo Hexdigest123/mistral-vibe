@@ -3,6 +3,17 @@
 Mistral Vibe can be used in text editors and IDEs that support [Agent Client Protocol](https://agentclientprotocol.com/overview/clients). Mistral Vibe includes the `vibe-acp` tool.
 Once you have set up `vibe` with the API keys, you are ready to use `vibe-acp` in your editor. Below are the setup instructions for some editors that support ACP.
 
+## This fork: `vibes-acp` and `--model`
+
+A `make build` with the `acp` feature installs this checkout's agent as `vibes-acp`; use it wherever the sections below say `vibe-acp`. Its model picker offers every model `vibes` has (custom `[[models]]`, `discover = true` providers, Claude Agent), each labelled `<id> (<provider>)`.
+
+`vibe-acp --model <alias>` (and `vibes-acp --model <alias>`) starts every new session on that model, using any alias `/model` lists. The pick is for the session only and is not saved to `config.toml`. An alias Vibe does not offer fails the session with the list of available models. Pass it as an argument, e.g. Zed's `"args": ["--model", "mistral-large-4"]`, or in slop.nvim:
+
+```lua
+ai = { agents = { vibe = { cmd = { "vibes-acp", "--model", "mistral-large-4" } } } },
+edit = { agent = "vibe" },
+```
+
 ## Zed
 
 For usage in Zed, we recommend using the [Mistral Vibe Zed ACP agent](https://zed.dev/acp/agent/mistral-vibe). Alternatively, you can set up a local install as follows:

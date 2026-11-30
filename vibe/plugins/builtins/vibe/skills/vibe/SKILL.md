@@ -1279,6 +1279,8 @@ vibe --thinking LEVEL               # Thinking level of the session's model, not
 vibe --enabled-tools TOOL           # Enable specific tools (repeatable)
 vibe --disabled-tools TOOL          # Disable specific tools (repeatable)
 vibe --output text|json|streaming   # Output format (programmatic mode)
+vibe-acp                            # ACP agent for editors (Zed, JetBrains, Neovim); this fork's `make build` installs it as `vibes-acp` with the `acp` build feature
+vibe-acp --model ALIAS              # Every new ACP session starts on this model alias (custom, discovered and Claude Agent models included), not saved; an unknown alias fails the session. The editor can still switch
 ```
 
 Programmatic mode never prompts for approval: a tool call that needs it is

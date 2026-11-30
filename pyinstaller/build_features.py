@@ -4,6 +4,7 @@ Fork feature (AGENTS.md "Fork features"). To add a feature, add one `Feature` to
 
     python pyinstaller/build_features.py select   # ask (or take FEATURES=a,b|all|none), save the choice
     python pyinstaller/build_features.py extras   # `--extra x` flags for `uv sync` from the saved choice
+    python pyinstaller/build_features.py has <id> # exit 0 when the saved choice has the feature, else 1
     python pyinstaller/build_features.py list     # the features and whether the saved choice has them
 """
 
@@ -63,6 +64,17 @@ FEATURES: tuple[Feature, ...] = (
         default=False,
         extra_notes=(
             "check that your Claude plan's terms allow use through a third-party tool",
+        ),
+    ),
+    Feature(
+        id="acp",
+        title="ACP agent for editors (vibes-acp)",
+        description="This build as an ACP agent (slop.nvim, Zed, JetBrains, avante.nvim) with every model vibes has",
+        # No extra: the Makefile builds vibe-acp.spec, which bundles the other
+        # chosen features too, and installs it as ~/.local/bin/vibes-acp.
+        default=False,
+        extra_notes=(
+            "installs ~/.local/bin/vibes-acp next to vibes; `vibes-acp --model <alias>` picks the model",
         ),
     ),
 )
@@ -154,6 +166,10 @@ def select() -> None:
     print(f"Build features: {names}", file=sys.stderr)
 
 
+def has(feature_id: str) -> bool:
+    return any(feature.id == feature_id for feature in selected())
+
+
 def extras_flags() -> str:
     return " ".join(
         f"--extra {extra}" for feature in selected() for extra in feature.extras
@@ -166,6 +182,10 @@ def main(argv: list[str]) -> None:
             select()
         case ["extras"]:
             print(extras_flags())
+        case ["has", feature_id]:
+            if feature_id not in _by_id():
+                raise SystemExit(f"unknown build feature: {feature_id}")
+            raise SystemExit(0 if has(feature_id) else 1)
         case ["list"]:
             have = {feature.id for feature in selected()}
             for feature in FEATURES:
