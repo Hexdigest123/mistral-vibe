@@ -11,6 +11,7 @@ env = MOUSE_OFF_ENV
 mouse_tracking = False
 request_methods = {"telemetry/record"}
 # The `x` settles once the warning has mounted, so Ctrl+X answers a shown warning.
-timeline: Timeline = ["x", _CTRL_X, "h"]
+# Fork feature (AGENTS.md "Fork features"): the key after Ctrl+X is the chord's; a second Ctrl+X enters the mode.
+timeline: Timeline = ["x", _CTRL_X, _CTRL_X, "h"]
 screen_contains = ("> x",)
 screen_excludes = ("Warnings", "tmux has mouse off", "> xh")

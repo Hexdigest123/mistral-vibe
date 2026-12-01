@@ -11,7 +11,8 @@ pub struct Switching {
     pub id: String,
     pub previous: Snapshot,
     pub scroll: (u16, u16),
-    /// Whether the Sessions page started it: only its failure reopens the page.
+    /// Fork feature (AGENTS.md "Fork features"): whether the Sessions page started it, not a tab
+    /// switch: only its failure reopens the page.
     pub from_page: bool,
 }
 

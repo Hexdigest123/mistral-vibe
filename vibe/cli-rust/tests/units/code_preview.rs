@@ -159,6 +159,10 @@ fn a_named_pipe_is_skipped_without_blocking() {
 
 #[test]
 fn a_window_starting_inside_a_docstring_highlights_like_the_whole_file() {
+    // Both highlights must see the same process-global theme.
+    let _theme = crate::onboarding_selection::THEME_LOCK
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let body: String = (1..=300).map(|n| format!("y{n} = {n}\n")).collect();
     let text = format!(

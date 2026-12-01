@@ -38,7 +38,7 @@ pub fn handle_key(app: &mut App, client: &Arc<Client>, key: &KeyEvent) -> bool {
 }
 
 /// An armed chord takes the next key before any composer-level binding (Left
-/// opening the Sessions page included): 1-9/n/c drive the tabs; any other key
+/// opening the Sessions page included): 1-9/n/w drive the tabs; any other key
 /// cancels the chord and reaches the rail, as Ctrl+X would have without it.
 pub fn chord_key(app: &mut App, client: &Arc<Client>, key: &KeyEvent) -> bool {
     if !app.session_tabs.enabled || app.focus() != Focus::Composer || !app.session_tabs.chord {
@@ -66,7 +66,11 @@ pub fn chord_key(app: &mut App, client: &Arc<Client>, key: &KeyEvent) -> bool {
             _ => {}
         }
     }
-    if crate::input::composer_reachable(app) && crate::rail::enter(app) {
+    // The key acts in the navigation mode it enters; on a conversation no frame listed yet, after one.
+    if crate::input::composer_reachable(app)
+        && crate::rail::enter(app)
+        && !crate::ctrl_x::defer(app, key)
+    {
         crate::rail::handle_key(app, client, key);
     }
     true

@@ -19,6 +19,7 @@ from vibe.app_server._session_backend_port import (
     SessionBackendQueuedTurnSteering,
     SessionEventSubscription,
 )
+from vibe.app_server._session_hosts import NO_SESSION_HOSTS
 from vibe.app_server.models import IdleSessionStatus, PublicSession, PublicSessionState
 from vibe.app_server.protocol import (
     EmptyResponse,
@@ -152,6 +153,7 @@ def test_app_server_passes_services_to_session_backend_host_factory(
             experiments=process_services.experiments,
             model_catalog=process_services.model_catalog,
         ),
+        session_hosts=NO_SESSION_HOSTS,
     )
 
     assert captured_services is server.session_link
@@ -180,6 +182,7 @@ def test_app_server_rejects_empty_session_backend_host_factory_result(
                 experiments=process_services.experiments,
                 model_catalog=process_services.model_catalog,
             ),
+            session_hosts=NO_SESSION_HOSTS,
         )
 
 
@@ -200,6 +203,7 @@ async def test_pin_requires_the_optional_host_capability(
             experiments=process_services.experiments,
             model_catalog=process_services.model_catalog,
         ),
+        session_hosts=NO_SESSION_HOSTS,
     )
 
     with pytest.raises(RequestFailure) as exc_info:
@@ -227,6 +231,7 @@ async def test_mark_as_seen_requires_the_optional_host_capability(
             experiments=process_services.experiments,
             model_catalog=process_services.model_catalog,
         ),
+        session_hosts=NO_SESSION_HOSTS,
     )
 
     with pytest.raises(RequestFailure) as exc_info:
@@ -269,6 +274,7 @@ async def test_mark_as_seen_routes_to_the_selected_backend_host(
             experiments=process_services.experiments,
             model_catalog=process_services.model_catalog,
         ),
+        session_hosts=NO_SESSION_HOSTS,
     )
 
     result = await server._dispatch_backend_host_operation(
@@ -312,6 +318,7 @@ async def test_mark_as_unseen_routes_to_the_selected_backend_host(
             experiments=process_services.experiments,
             model_catalog=process_services.model_catalog,
         ),
+        session_hosts=NO_SESSION_HOSTS,
     )
 
     result = await server._dispatch_backend_host_operation(
@@ -356,6 +363,7 @@ async def test_app_server_shutdown_waits_for_host_cleanup(
             experiments=process_services.experiments,
             model_catalog=process_services.model_catalog,
         ),
+        session_hosts=NO_SESSION_HOSTS,
     )
 
     # Do
@@ -432,6 +440,7 @@ async def test_only_a_reopened_session_announces_its_running_turn(
             experiments=process_services.experiments,
             model_catalog=process_services.model_catalog,
         ),
+        session_hosts=NO_SESSION_HOSTS,
     )
 
     # Do
@@ -496,6 +505,7 @@ async def test_resume_sends_open_callbacks_after_the_held_turn_announcement(
             experiments=process_services.experiments,
             model_catalog=process_services.model_catalog,
         ),
+        session_hosts=NO_SESSION_HOSTS,
     )
     server._root = cast(SessionBackend, ResumedRoot())
 

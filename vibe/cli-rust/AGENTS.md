@@ -13,7 +13,7 @@ proto  ── serde types for the SUBSET of methods/notifications we use
 
 ## Fork features
 
-This crate carries fork-only features (root `AGENTS.md` "Fork features", skill `vibe-fork-features`): fzf search in every long list (`src/utils/fzf.rs`), `/model refresh`, and Linux clipboard image paste (`src/paste_image/linux.rs`). Never drop or degrade them, here or in a merge; their guards are `tests/units/{fork_features,fzf_rank,config_filter,model_picker_search,model_refresh,paste_image}.rs` and the client-e2e scenarios the root table lists.
+This crate carries fork-only features (root `AGENTS.md` "Fork features", skill `vibe-fork-features`): fzf search in every long list (`src/utils/fzf.rs`), `/model refresh`, and Linux clipboard image paste (`src/paste_image/fork_images.rs`, hooked into upstream's clipboard flow). Never drop or degrade them, here or in a merge; their guards are `tests/units/{fork_features,fzf_rank,config_filter,model_picker_search,model_refresh,paste_image}.rs` and the client-e2e scenarios the root table lists.
 
 ## Rules
 

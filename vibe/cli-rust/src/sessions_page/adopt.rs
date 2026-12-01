@@ -21,6 +21,15 @@ pub fn adopt(app: &mut App, client: &Arc<Client>, state: &PublicSessionState, ve
     app.set_session_id(state.session.id.clone());
     // Fork feature (AGENTS.md "Fork features"): the adopted session's tab takes its title.
     crate::session_tabs::note_title(app, state.session.title.as_deref());
+    if app.session.session_log_enabled
+        && (verb == "Resumed"
+            || state
+                .history
+                .as_ref()
+                .is_some_and(|history| !history.is_empty()))
+    {
+        app.session.session_persisted = true;
+    }
     app.terminal_notifier
         .set_default_title(state.session.title.as_deref().unwrap_or(""));
     app.session.active_turn_id = None;
@@ -34,6 +43,10 @@ pub fn adopt(app: &mut App, client: &Arc<Client>, state: &PublicSessionState, ve
     // Retire the previous session's open turn data and drop any summary still in flight.
     crate::turn_summary::on_turn_end(app, client);
     crate::turn_summary::cancel(app);
+    let held = match std::mem::take(&mut app.session.held_for_picker) {
+        true => crate::message_queue::take_held(app),
+        false => Vec::new(),
+    };
     crate::message_queue::adopt(app, state.turn_queue.as_ref());
     app.subagents.seed_snapshot(state.child_sessions.clone());
     crate::subagents::reset_views(app);
@@ -57,6 +70,7 @@ pub fn adopt(app: &mut App, client: &Arc<Client>, state: &PublicSessionState, ve
     result(app, &text);
     crate::message_queue::flush_pending(app, client);
     crate::event_handler::process_initial_prompt(app, client);
+    crate::message_queue::requeue(app, client, held);
 }
 
 /// A status row under the adopted transcript.

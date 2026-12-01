@@ -25,20 +25,10 @@ pub(super) struct EffectView<'a> {
     pub stream_delta: Option<&'a str>,
 }
 
-/// A non-collapsible result has no disclosure header: its call row keeps the
-/// settled indicator and its body is always rendered.
-fn settled_open(effect: &crate::server::EffectEntry, in_progress: bool) -> bool {
-    !effect.is_collapsible() && !in_progress
-}
-
 /// Gutter width of the edit diff this effect renders, or `None` when it renders
 /// none. The selection treats it as chrome.
-pub(super) fn diff_gutter(
-    effect: &crate::server::EffectEntry,
-    in_progress: bool,
-    expanded: bool,
-) -> Option<u16> {
-    if !expanded && !settled_open(effect, in_progress) {
+pub(super) fn diff_gutter(effect: &crate::server::EffectEntry, expanded: bool) -> Option<u16> {
+    if !expanded {
         return None;
     }
     let output = effect.file_edit_output()?;
@@ -78,37 +68,32 @@ pub(super) fn push_effect(
             })
             .unwrap_or_default()
     };
-    let settled_open = settled_open(effect, in_progress);
     let has_body =
         effect.has_body() || attached_output.is_some_and(|text| !clean_output(text).is_empty());
-    let shown = (expanded && has_body) || settled_open;
-    // A settled collapsible result with nothing to unfold
-    // shows the inert marker in the marker column instead of the tool icon.
-    let inert = !in_progress && effect.is_collapsible() && !has_body;
-    let settled_marker = |glyph: &str| {
-        if settled_open {
-            glyph.to_string()
-        } else if inert {
-            "▪".to_string()
-        } else {
-            icons::TOOL.to_string()
-        }
+    let shown = expanded && has_body;
+    // A settled result with nothing to unfold shows the inert marker in the
+    // marker column instead of the tool icon.
+    let inert = !in_progress && !has_body;
+    let settled_marker = if inert {
+        "▪".to_string()
+    } else {
+        icons::TOOL.to_string()
     };
     let (marker, marker_color) = if in_progress && local {
         ("✕".to_string(), theme::error())
     } else if in_progress {
         (pulse::glyph(pulse_frame).to_string(), theme::foreground())
     } else if effect.status() == Some("failed") {
-        (settled_marker("✕"), theme::foreground())
+        (settled_marker, theme::foreground())
     } else if effect.is_muted() {
-        (settled_marker("□"), theme::muted())
+        (settled_marker, theme::muted())
     } else if effect.success() {
-        (settled_marker("✓"), theme::status_ready())
+        (settled_marker, theme::status_ready())
     } else {
-        (settled_marker("✕"), theme::error())
+        (settled_marker, theme::error())
     };
     // The tool icon carries the fold state on every theme: dim folded, bold unfolded.
-    let icon_marker = !in_progress && !settled_open && !inert;
+    let icon_marker = !in_progress && !inert;
     let marker_style = if effect.is_muted() || inert {
         theme::muted_style()
     } else if icon_marker && shown {
@@ -126,13 +111,7 @@ pub(super) fn push_effect(
             theme::dim(color)
         }
     };
-    // An always-open result keeps the call row's own colors; a disclosure header
-    // uses the muted section palette.
-    let (verb_color, message_color) = if settled_open {
-        (theme::primary(), theme::foreground())
-    } else {
-        (theme::effect_verb(), theme::effect_message())
-    };
+    let (verb_color, message_color) = (theme::effect_verb(), theme::effect_message());
     if !verb.is_empty() {
         spans.push(Span::raw(" "));
         spans.push(Span::styled(

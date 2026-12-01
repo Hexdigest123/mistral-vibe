@@ -11,13 +11,15 @@ fn model_refresh_is_the_model_commands_argument() {
     );
 }
 
+/// Registered wherever upstream pastes images (Windows, WSL and FreeBSD too); Linux and macOS always.
 #[test]
 fn paste_image_is_registered_on_linux_and_macos() {
-    assert_eq!(
-        vibe_rs::commands::has_command("/paste-image"),
-        cfg!(any(target_os = "linux", target_os = "macos")),
-        "fork feature dropped: Linux clipboard image paste"
-    );
+    if cfg!(any(target_os = "linux", target_os = "macos")) {
+        assert!(
+            vibe_rs::commands::has_command("/paste-image"),
+            "fork feature dropped: Linux clipboard image paste"
+        );
+    }
 }
 
 #[test]

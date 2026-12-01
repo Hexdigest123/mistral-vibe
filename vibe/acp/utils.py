@@ -125,6 +125,14 @@ def is_jetbrains_client(client_info: Implementation | None) -> bool:
     return bool(client_info and client_info.name.startswith("JetBrains."))
 
 
+def is_mistral_vscode_client(client_info: Implementation | None) -> bool:
+    return bool(client_info and client_info.name == "mistral-vibe-vscode")
+
+
+def is_t3_code_client(client_info: Implementation | None) -> bool:
+    return bool(client_info and client_info.name.startswith("t3-code"))
+
+
 def build_mode_state(
     policies: list[ApprovalPolicySummary], active: ApprovalPolicySummary
 ) -> tuple[SessionModeState, SessionConfigOptionSelect]:
@@ -193,6 +201,8 @@ def build_model_config(config: ConfigView) -> SessionConfigOptionSelect:
                 value=model.alias,
                 name=model.display_name,
                 description=_model_description(model),
+                # Lets a client show a model's levels before switching to it.
+                field_meta={"thinking_levels": list(model.thinking_levels)},
             )
             for model in config.models
             # ACP has no upsell, and a turn on a locked model is refused.
@@ -212,7 +222,7 @@ def make_thinking_response(config: ConfigView) -> SessionConfigOptionSelect:
         id="thinking",
         name="Thinking",
         current_value=config.active_model.thinking,
-        category="thinking",
+        category="thought_level",
         type="select",
         options=[
             SessionConfigSelectOption(value=level, name=level.capitalize())

@@ -56,6 +56,7 @@ pub(super) fn run_command(
         "/mcp" | "/connectors" => mcp::show(app, client, value),
         "/plugins" => crate::plugins::show(app, client),
         "/trusted-folders" => crate::trusted_folders::show(app, client),
+        "/hooks" => crate::hooks::show(app, client),
         "/context" => match super::context_set::set_args(command_args(value)) {
             // Fork feature (AGENTS.md "Fork features"): `/context set <tokens>` sets the window.
             Some(tokens) => super::context_set::set(app, client, tokens),
@@ -71,7 +72,7 @@ pub(super) fn run_command(
         "/compact" => super::compact::start_compact(app, client, value),
         "/copy" => copy_last_agent_message(app),
         "/raw" => super::raw::command(app, command_args(value)),
-        "/paste-image" => paste_image::request(app, true),
+        "/paste-image" => paste_image::request(app, true, false),
         "/status" => super::provider_auth::status(app, client),
         "/log" => read_log(app, client),
         "/rename" => rename_session(app, client, value),

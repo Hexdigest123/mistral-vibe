@@ -150,6 +150,7 @@ const COMMANDS: &[Command] = &[
     cmd(&["/reload-plugins"], "Re-pin this session's plugins and report what changed", false),
     cmd(&["/skills"], "Browse and manage skills", true).after_jobs(),
     cmd(&["/trusted-folders"], "Browse trusted and untrusted folders, toggle or forget one", true),
+    cmd(&["/hooks"], "Browse, add, edit or delete the hooks this session runs", true),
     cmd(&["/voice"], "Configure voice settings", true).after_jobs(),
     cmd(&["/agent"], "List agents, or switch the session to one", false).args("[name]"),
     cmd(&["/leanstall"], "Install the Lean 4 agent (leanstral)", false).after_jobs(),
@@ -169,7 +170,7 @@ const PASTE_IMAGE: Command = cmd(
     true,
 );
 
-/// `/paste-image` is macOS- and Linux-only; the e2e replay hides it so goldens match on every OS.
+/// `/paste-image` needs a desktop clipboard; the e2e replay hides it so goldens match on every OS.
 fn available() -> impl Iterator<Item = &'static Command> {
     let paste_image = crate::paste_image::is_supported() && !crate::utils::is_replaying();
     COMMANDS.iter().chain(paste_image.then_some(&PASTE_IMAGE))
@@ -200,7 +201,7 @@ pub fn runs(label: &str, on: impl Fn(Feature) -> bool) -> bool {
         .is_none_or(on)
 }
 
-/// Whether a built-in command with this canonical alias is registered.
+/// Fork feature (AGENTS.md "Fork features"): whether a built-in command is registered (guard tests).
 pub fn has_command(label: &str) -> bool {
     available().any(|command| command.aliases[0] == label)
 }
@@ -301,7 +302,7 @@ pub fn entries(skills: &[Skill], on: impl Fn(Feature) -> bool) -> Vec<Completion
         (!shadowed).then(|| CompletionEntry {
             label,
             description: skill.description.clone(),
-            origin: Some(skill.origin),
+            origin: Some(crate::completion_manager::Origin::Skill(skill.origin)),
         })
     }));
     out.sort_by(|a, b| {

@@ -1,25 +1,52 @@
-//! macOS clipboard-image readers (AppleScript pasteboard, sips conversion).
+//! The macOS clipboard through `osascript`, converting TIFF images with `sips`.
 
 use std::fs;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use tempfile::Builder;
 
-use super::{run_with_timeout, PNG_MAGIC};
+use super::parse::Clip;
+use super::process::{capture, run_with_timeout, Ran};
+use super::{PNG_MAGIC, READ_TIMEOUT};
 
-pub fn read() -> Option<Vec<u8>> {
-    // Preview's Copy, Screenshot, browser Copy Image, etc. each pick their own
-    // image flavor on the pasteboard. Try PNG first, then TIFF via `sips`.
-    if let Some(data) = read_macos_class("PNGf") {
+const FILE_URLS_SCRIPT: &str = r#"ObjC.import("AppKit");
+const options = $.NSDictionary.dictionaryWithObjectForKey(true, $.NSPasteboardURLReadingFileURLsOnlyKey);
+const urls = $.NSPasteboard.generalPasteboard.readObjectsForClassesOptions($([$.NSURL]), options);
+urls.js.map((url) => url.path.js).join("\n")"#;
+
+// Finder copies also carry the file icon as an image, so file URLs win.
+pub fn read() -> Clip {
+    let files = read_files();
+    if !files.is_empty() {
+        return Clip::Files(files);
+    }
+    read_image()
+        .filter(|data| data.starts_with(PNG_MAGIC))
+        .map_or(Clip::Empty, Clip::Image)
+}
+
+fn read_files() -> Vec<PathBuf> {
+    let mut command = Command::new("osascript");
+    command.args(["-l", "JavaScript", "-e", FILE_URLS_SCRIPT]);
+    match capture(&mut command, READ_TIMEOUT) {
+        Ran::Output(output) => {
+            crate::paste_files::parse_clipboard_files(&String::from_utf8_lossy(&output))
+        }
+        Ran::Missing | Ran::Failed => Vec::new(),
+    }
+}
+
+fn read_image() -> Option<Vec<u8>> {
+    if let Some(data) = read_class("PNGf") {
         return Some(data);
     }
-    let tiff = read_macos_class("TIFF")?;
+    let tiff = read_class("TIFF")?;
     convert_to_png_via_sips(&tiff)
 }
 
-fn read_macos_class(four_cc: &str) -> Option<Vec<u8>> {
+fn read_class(four_cc: &str) -> Option<Vec<u8>> {
     let mut file = Builder::new().suffix(".bin").tempfile().ok()?;
     file.flush().ok()?;
     let path = applescript_string(file.path());
@@ -28,7 +55,7 @@ fn read_macos_class(four_cc: &str) -> Option<Vec<u8>> {
     );
     let mut command = Command::new("osascript");
     command.args(["-e", &script]);
-    if !run_with_timeout(&mut command, Stdio::null()) {
+    if !run_with_timeout(&mut command, Stdio::null(), READ_TIMEOUT) {
         return None;
     }
     fs::read(file.path()).ok().filter(|data| !data.is_empty())
@@ -50,7 +77,7 @@ fn convert_to_png_via_sips(data: &[u8]) -> Option<Vec<u8>> {
         "--out",
         output_path.to_str()?,
     ]);
-    if !run_with_timeout(&mut command, Stdio::null()) {
+    if !run_with_timeout(&mut command, Stdio::null(), READ_TIMEOUT) {
         return None;
     }
     fs::read(&output_path)

@@ -3,6 +3,7 @@
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 
+use super::bordered::{body_width, prefix, BORDER_WIDTH};
 use crate::selection::{fold, Fold};
 use crate::ui::markdown::LinkedLines;
 use crate::ui::{icons, pulse, theme};
@@ -38,13 +39,17 @@ pub(super) fn push_reasoning(
     if !expanded {
         return;
     }
-    // `.reasoning-message-content` pads two cells on each side; the body hangs under the icon column.
-    let pad = " ".repeat(icons::WIDTH as usize);
-    let body_width = width.saturating_sub(icons::WIDTH + 2) as usize;
-    for line in text.lines() {
-        for (row, gap) in fold::wrap_hard(line, body_width) {
-            let row = Line::from(Span::styled(format!("{pad}{row}"), style));
-            lines.push_folded(row, Fold::hung(gap, icons::WIDTH));
-        }
+    // The text sits in the border a tool result sits in, `└` closing it.
+    let rows: Vec<_> = text
+        .lines()
+        .flat_map(|line| fold::wrap_hard(line, body_width(width) as usize))
+        .collect();
+    let last = rows.len().saturating_sub(1);
+    for (index, (row, gap)) in rows.into_iter().enumerate() {
+        let row = Line::from(vec![
+            prefix(index == last, style),
+            Span::styled(row.to_string(), style),
+        ]);
+        lines.push_folded(row, Fold::hung(gap, BORDER_WIDTH));
     }
 }

@@ -5,9 +5,10 @@ from __future__ import annotations
 from e2e.app_server.scenario import Timeline
 
 request_methods = {"telemetry/record"}
-# The help list outgrows the screen, so only its tail is checked: `/copy` has scrolled away.
+# The help list outgrows the screen, so only its tail is checked: `/copy` has scrolled away,
+# and the fork's extra commands (`/stash`, `/pop`, `/tab`) push `/help` itself off it too.
 screen_contains = (
-    "/help: Show help message",
+    "/theme: Select theme",
     "/whoami: Display the Mistral signed-in user",
 )
 

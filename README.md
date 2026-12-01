@@ -50,7 +50,7 @@ Mistral Vibe is an open-source coding agent for your terminal. Describe what you
 
 **Linux clipboard image paste**
 
-`Ctrl+V` in the composer or `/paste-image` attaches the clipboard image as `[Image #N]` (PNG, JPEG, WebP and GIF are accepted), stored under `$TMPDIR/vibe-pasted-images/`. Image files copied in a file manager (`file://` URIs) attach the same way. On Linux the paste asks `wl-paste`/`xclip` what is on offer when they are installed and falls back to the native X11/Wayland clipboard otherwise — no `wl-clipboard` or `xclip` required.
+`Ctrl+V` in the composer or `/paste-image` attaches the clipboard image as `[Image #N]` (PNG, JPEG, WebP and GIF are accepted), stored under `$TMPDIR/vibe-pasted-images/`. Image files copied in a file manager (`file://` URIs) attach the same way. On Linux the paste asks `wl-paste`/`xclip` what is on offer when they are installed and falls back to the native X11/Wayland clipboard otherwise — no `wl-clipboard` or `xclip` required. When the clipboard offers both text and an image (office apps), `Ctrl+V` attaches the image.
 
 **Vision fallback for image reads**
 
@@ -88,7 +88,7 @@ discover = true  # also auto-discovers Mistral's model catalog
 
 **Ctrl+X chords and prompt stash**
 
-`Ctrl+X` starts a chord on the prompt; the next key picks the action (any other key falls through to the status rail, whose jump letters are now `o` loops, `a` agents, `b` tasks, `r` PRs, `g` goal, `d` todo list):
+`Ctrl+X` starts a chord on the prompt; the next key picks the action. The status rail's jump letters work as that key too (`o` loops, `a` agents, `b` tasks, `r` PRs, `g` goal, `d` todo list; `r` always opens PRs there). Any other key enters upstream's navigation mode, where `c` copy, `m` copy as markdown and `r` rewind work once you have moved:
 
 - `m` opens the model picker, `c` opens the settings (`/config`)
 - `s` stashes the draft (the prompt is cleared), `p` pops the latest stashed prompt at the cursor

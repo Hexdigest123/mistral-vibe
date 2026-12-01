@@ -18,7 +18,11 @@ pub(super) fn apply_command(app: &mut App, client: &Arc<Client>, command: Comman
     let id = format!("rs-command-{}", app.view.transcript.revision());
     match command {
         CommandEvent::Plugins(event) => crate::plugins::apply_event(app, *event),
+        CommandEvent::PluginMentions(loaded) => {
+            crate::completion_manager::plugin_entries::apply(app, *loaded)
+        }
         CommandEvent::TrustedFolders(event) => crate::trusted_folders::apply_event(app, *event),
+        CommandEvent::Hooks(event) => crate::hooks::apply_event(app, *event),
         CommandEvent::Skills(event) => crate::skills_browser::apply_event(app, client, *event),
         CommandEvent::Context(event) => {
             let (generation, event) = *event;
@@ -170,6 +174,7 @@ pub(super) fn draw_synchronized(terminal: &mut crate::terminal::Tui, app: &mut A
     std::io::stdout().sync_update(|_| crate::terminal::draw(terminal, app))??;
     crate::pointer::sync(app);
     crate::terminal_notifier::flush(app);
+    crate::program_resume::flush(app);
     Ok(())
 }
 
@@ -193,6 +198,7 @@ pub(super) fn redraw_frame(
         crate::usage_gauge::follow_model(app, client);
     }
     completion_manager::sync_files(app);
+    completion_manager::plugin_entries::follow(app, client);
     crate::rail::prune(app);
     let mounting = app
         .view
@@ -207,8 +213,10 @@ pub(super) fn redraw_frame(
         .notice
         .as_ref()
         .is_some_and(|new| Some(new.until) != notice);
+    // Fork feature (AGENTS.md "Fork features"): the key the Ctrl+X chord held for this frame acts now.
+    let replayed = crate::ctrl_x::replay(app, client);
     // The draw may set a new glide target (an expansion scrolling into view).
-    let animating = app.view.scroll != app.view.scroll_target || posted;
+    let animating = app.view.scroll != app.view.scroll_target || posted || replayed;
     crate::older_history::load_older_history_page(app, client);
     Ok((animating, mounting))
 }

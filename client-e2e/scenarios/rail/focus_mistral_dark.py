@@ -6,11 +6,11 @@ import json
 
 from e2e.app_server.config import FIXTURE_PATH
 from e2e.app_server.scenario import Timeline, take_snapshot
-from scenarios.rail._fixtures import CTRL_X, SETUP, handshake as _rail_handshake
+from scenarios.rail._fixtures import CTRL_X, DOWN, SETUP, handshake as _rail_handshake
 
 env = {"VIBE_THEME": "mistral-dark"}
-# Session tabs off: with them on, Ctrl+X arms the tab chord first and the rail
-# letters this scenario snapshots need the feature's upstream path.
+# Session tabs off: with them on, Ctrl+X arms the tab chord first; this scenario
+# takes Ctrl+X's upstream path into navigation mode.
 _runtime = json.loads(json.dumps(json.loads(FIXTURE_PATH.read_text())["handshake"]["runtime/read"]))
 _runtime["runtime"]["config"]["enableSessionTabs"] = False
 _runtime["runtime"]["config"]["theme"] = "mistral-dark"
@@ -20,6 +20,6 @@ handshake = {
     "runtime/read": _runtime,
 }
 
-timeline: Timeline = [*SETUP, CTRL_X, take_snapshot()]
+timeline: Timeline = [*SETUP, CTRL_X, DOWN, take_snapshot()]
 
-screen_contains = ("a 1 agent · b 2 tasks · g goal 4m · d 1/3",)
+screen_contains = ("◐ 1 agent · ▪ 2 tasks · ▶ goal 4m · ≡ 1/3",)

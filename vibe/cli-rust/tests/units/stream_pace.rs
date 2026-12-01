@@ -143,6 +143,7 @@ fn the_pace_segment_paints_after_the_gauges_and_hides_last() {
     let inputs = |width: usize, pace: Option<PaceView>| Inputs {
         width,
         cwd: "/tmp/project",
+        lead: 0,
         copy_icon: false,
         quit: None,
         tokens: (23_000, 600_000),

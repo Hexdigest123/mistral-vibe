@@ -35,7 +35,8 @@ def _stats(completion_tokens: int) -> AppServerEvent:
     }
 
 
-_LEFT = "/test/workdir"
+# Upstream's `← sessions` hint leads the cwd on the empty prompt (sessions_page/footer_hint).
+_LEFT = "← sessions · /test/workdir"
 _RIGHT = "ctx        0/600k · 0.8s ttft · 20.0 tok/s"
 screen_rows = {ROWS - 1: _LEFT.ljust(COLUMNS - len(_RIGHT)) + _RIGHT}
 

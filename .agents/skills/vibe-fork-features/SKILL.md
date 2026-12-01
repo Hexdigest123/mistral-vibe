@@ -149,28 +149,49 @@ Guards: `tests/core/models/`, `tests/core/config/test_provider_models_layer.py`,
 
 ## 3. Linux clipboard image paste (Rust TUI)
 
+Since upstream v3.2.0 the paste runs on upstream's own clipboard flow
+(`paste_image::read_clipboard` → `Clip` → `clip_event`: Linux/BSD through
+`wl-paste`/`xclip`, WSL and Windows through PowerShell, macOS through
+`osascript`; `Alt+V`/`Ctrl+Alt+V` paste images too, plain `Ctrl+V` pastes the
+clipboard text when it holds no image, images over 7.5 MiB are refused). The
+fork keeps its Linux behavior inside that flow through thin hooks.
+
 Contract:
 - `Ctrl+V` in the composer, an empty bracketed paste, and `/paste-image`
-  (registered on Linux and macOS) attach the clipboard image as
-  `[Image #N]`, stored under `$TMPDIR/vibe-pasted-images/` with its own
-  extension (PNG, JPEG, WebP, GIF are accepted; others are not an image).
+  (registered wherever upstream registers it, at least on Linux and macOS)
+  attach the clipboard image as `[Image #N]`, stored under
+  `$TMPDIR/vibe-pasted-images/` with its own extension (PNG, JPEG, WebP, GIF
+  are accepted; others are not an image).
 - Linux asks the reachable tool what is on offer (`wl-paste --list-types`
-  when `WAYLAND_DISPLAY` is set, else/also `xclip -selection clipboard -t
-  TARGETS -o` when `DISPLAY` is set) and reads the best image type, in
-  `IMAGE_TYPES` order. Image files copied in a file manager (`text/uri-list`,
-  `file://` URIs only, percent-decoded) attach like Finder copies and win over
-  image data.
-- With neither tool installed, the native clipboard (arboard: X11, Wayland
-  data-control) is read, and its RGBA pixels re-encoded as PNG.
+  when `WAYLAND_DISPLAY` is set and it is installed, else `xclip -selection
+  clipboard -t TARGETS -o` when `DISPLAY` is set) and reads in one order, the
+  one upstream's `linux_contents` returns: image files copied in a file manager
+  (`text/uri-list`, `file://` URIs only, percent-decoded, they win over image
+  data), then the best image type in `IMAGE_TYPES` order, then the text (only
+  on the text-paste key). The image wins over the text on every key, plain
+  `Ctrl+V` included (office apps attach an image to copied text: the image is
+  pasted).
+- With neither tool installed (or a tool that lists nothing), the native
+  clipboard (arboard: X11, Wayland data-control) is read: copied files, else
+  its RGBA pixels re-encoded as PNG, else the text on the text-paste key; when
+  it cannot be opened either, upstream's "Install wl-clipboard …" notice shows.
 - Every tool run is bounded by a timeout; unit tests never read the host
   clipboard.
 
-Map: `vibe/cli-rust/src/paste_image/{linux.rs,mod.rs,store.rs}`,
-`src/paste_files.rs` (`read_clipboard_files`), `src/commands/commands.rs`
-(`/paste-image` registration); dependencies `arboard` and `png`
-(Linux-only) in `vibe/cli-rust/Cargo.toml`.
+Map: `vibe/cli-rust/src/paste_image/fork_images.rs` (all fork logic:
+`IMAGE_TYPES`, `image_extension`, `best_image_type`, the read order
+`contents`, `native`, `encode_png`, `capture_with_timeout`); hooks marked
+`Fork feature (AGENTS.md "Fork features")` in `paste_image/clipboard.rs`
+(`linux_contents` returns `fork_images::contents`), `paste_image/linux.rs`
+(`read`: native fallback, best image type, any image accepted; re-exports the
+fork helpers for the guards), `paste_image/mod.rs` (`pub mod linux`,
+`image_extension`), `paste_image/store.rs` (extension per type),
+`src/commands/commands.rs` (`has_command`, which the guard uses); dependencies
+`arboard` and `png` (Linux-only) in `vibe/cli-rust/Cargo.toml`.
 
-Guards: `tests/units/paste_image.rs`, `tests/units/fork_features.rs`.
+Guards: `tests/units/paste_image.rs`, `tests/units/fork_features.rs`,
+`tests/units/paste_image_clipboard.rs`
+(`linux_reads_files_then_an_image_then_utf8_text`).
 
 ## 4. Vision fallback for image reads
 
@@ -295,9 +316,10 @@ Contract:
   armed). Left click switches, middle click closes.
 - Keys (composer only): `Ctrl+X` arms a chord, even with a single tab (`n` is
   how the second tab opens); the next key `1-9` switches to that tab, `n` opens
-  a new one, `c` closes the active one; any other key cancels the chord and
-  falls through to the upstream `Ctrl+X` rail chord (a priority key such as
-  Ctrl+C cancels it too). `Tab`/`Shift+Tab`/`Alt+1-9` do not touch tabs
+  a new one, `w` closes the active one; the chord keys of section 9 and the
+  rail's jump letters come next, and any other key cancels the chord and
+  enters upstream's `Ctrl+X` navigation mode with that key (a priority key such
+  as Ctrl+C cancels it too). `Tab`/`Shift+Tab`/`Alt+1-9` do not touch tabs
   (`focus::tab_navigates` stays false for the composer).
 - `/tab [new|next|prev|close [N]|N]` runs the same actions and is never
   rejected or delayed while busy (ADR 0012 amendment: every command but the
@@ -380,25 +402,58 @@ Guards: `vibe/cli-rust/tests/units/stream_pace.rs`, scenario
 
 ## 9. Ctrl+X chord keys and the prompt stash (Rust TUI)
 
+Since upstream v3.2.0, `Ctrl+X` enters upstream's navigation mode (`rail::nav`,
+`session_nav`): it lands on the conversation's newest item, else a rail chip,
+else the composer title's model; there `↑↓/jk`, `←→/hl`, Space, Enter and Esc
+walk and act, and on a conversation item `c` copies it, `m` copies an answer's
+Markdown and `r` rewinds a prompt. The fork's chord owns the key right after
+`Ctrl+X`; navigation mode starts with any other key (user decision after the
+v3.2.0 merge).
+
 Contract:
-- `Ctrl+X` on the free composer arms a one-key chord: `m` opens the model picker,
-  `c` the settings, `s` stashes the draft (the prompt is cleared), `p` pops the
-  latest stash at the cursor as a paste, `t` toggles conversation mode,
-  `1-9`/`n`/`w` drive session tabs. Any other key falls through to the status
-  rail, as `Ctrl+X` always did. With `enable_session_tabs` off the chord still
-  works (`ctrl_x.armed`) and the rail still shows its letters.
-- The rail's jump letters moved so they never collide: `o` loops, `a` agents,
-  `b` tasks, `r` PRs, `g` goal, `d` todo list (`h`/`l` stay the rail's vim steps).
+- The first key after `Ctrl+X` on the free composer is the chord's: `m` opens the
+  model picker, `c` the settings, `s` stashes the draft (the prompt is cleared),
+  `p` pops the latest stash at the cursor as a paste, `t` toggles conversation
+  mode, `1-9`/`n`/`w` drive session tabs (tabs on). Next come the rail's jump
+  letters: `o` loops, `a` agents, `b` tasks, `r` PRs/MRs, `g` goal, `d` todo list.
+  Right after `Ctrl+X` a jump letter outranks navigation mode's conversation keys,
+  so `r` opens the PRs and never rewinds (a letter whose chip is not on the rail
+  leaves the mode and types into the prompt). Any other first key enters
+  navigation mode and acts there (an arrow moves, Enter activates, Esc leaves; a
+  second `Ctrl+X` enters it with the cursor where it lands). Once the user is in
+  the mode, upstream's `c` copy, `m` copy Markdown and `r` rewind work as
+  upstream designed.
+- Both with `enable_session_tabs` on and off. Tabs on: the tab chord holds the
+  arm and navigation mode appears with the first non-chord key; when it lands
+  on a conversation no frame has listed yet, that key waits for the next frame
+  and then acts (`ctrl_x::defer`, replayed by `ctrl_x::replay` in the event
+  loop's `redraw_frame`), as upstream draws the mode before its next key. Tabs off:
+  `ctrl_x.armed` holds it, the mode and the rail's letters show at once, and the
+  conversation's key hints leave out `c`/`m` while the chord holds them and `r`
+  while it is a jump letter (`ctrl_x::drop_taken_hints`).
+- `h`/`l` stay the rail's vim steps; no jump letter collides with a chord key.
 - `/stash <text>` stashes text, `/stash list` lists newest first (one line each),
   `/pop` takes the latest back; one in-memory LIFO stack per process shared by
   all tabs. `Ctrl+S` keeps its own single-slot swap and never touches the stack.
 
-Map: `vibe/cli-rust/src/{ctrl_x,prompt_stash}.rs`, hooks in `event_loop/keys.rs`,
-`input.rs` and `session_tabs/keys.rs`, `rail.rs` (`Item::letter`), the `/stash`
-and `/pop` rows of `commands/commands.rs`.
+Map: `vibe/cli-rust/src/{ctrl_x,prompt_stash}.rs` (`ctrl_x`: the chord, the
+first-key state `entered`/`take_first`/`first_letter`, `defer`/`replay`,
+`drop_taken_hints`); hooks in `event_loop/keys.rs`, `event_loop/helpers.rs`
+(`redraw_frame` replays the held key), `input.rs`, `session_tabs/keys.rs`, `rail/focus.rs`
+(`enter` marks the first key), `rail/keys.rs` (`handle_key`: the first key's
+jump letter before `session_nav::handle_key`), `session_nav/keys.rs` (`hints`),
+`rail.rs` (`Item::letter`), the `/stash` and `/pop` rows of
+`commands/commands.rs`.
 
-Guards: `vibe/cli-rust/tests/units/{prompt_stash,ctrl_x_chord}.rs`, client-e2e
-`stash/*` and `ctrl_x/*`.
+Guards: `vibe/cli-rust/tests/units/{prompt_stash,ctrl_x_chord,rail_letters}.rs`
+(`ctrl_x_chord`: `r_right_after_ctrl_x_opens_the_prs_and_never_rewinds`,
+`once_in_navigation_mode_r_rewinds_the_prompt_again`,
+`an_arrow_right_after_ctrl_x_enters_navigation_mode_and_walks_it`,
+`with_tabs_off_the_first_key_hints_no_copy_or_rewind_the_chord_and_letters_take`);
+upstream's navigation tests (`navigation_mode`, `session_nav*`) and the
+client-e2e scenarios `session_nav/{copy,copy_shown,click_borders,walk}`,
+`navigation/walk_title_and_footer` enter the mode with a second `Ctrl+X`
+(`session_nav_support::navigate`); client-e2e `stash/*` and `ctrl_x/*`.
 
 ## 10. Conversation mode and the `make build` feature chooser
 

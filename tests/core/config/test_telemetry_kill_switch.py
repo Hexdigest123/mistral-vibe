@@ -9,6 +9,7 @@ but never disarm it, and arming it purges the telemetry stored on disk.
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -108,7 +109,12 @@ def test_kill_switch_strips_the_attribution_of_the_next_provider_request() -> No
             config_getter=lambda: live[0],
         )
     )
-    purposes = ("agent", "compaction", "classify", "title")
+    # Every purpose the completion metadata takes (v3.2.0 dropped "title").
+    purposes: tuple[Literal["agent", "compaction", "classify"], ...] = (
+        "agent",
+        "compaction",
+        "classify",
+    )
 
     before = holder.metadata("agent", 0)
     assert before["session_id"] == "session-1"
@@ -118,7 +124,7 @@ def test_kill_switch_strips_the_attribution_of_the_next_provider_request() -> No
     # Armed mid-session: the very next request of every purpose carries nothing,
     # which the Harness sends as a request without a ``metadata`` field.
     live[0] = build_test_vibe_config(enable_telemetry=True, disable_all_telemetry=True)
-    assert [holder.metadata(purpose, 0) for purpose in purposes] == [{}] * 4
+    assert [holder.metadata(purpose, 0) for purpose in purposes] == [{}] * len(purposes)
 
     live[0] = build_test_vibe_config(enable_telemetry=True)
     assert holder.metadata("agent", 0) == before

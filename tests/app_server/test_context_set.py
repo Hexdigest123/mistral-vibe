@@ -7,8 +7,10 @@ from typing import Any, cast
 
 import pytest
 
+from tests.app_server._runtime_hosts import LOCAL_RUNTIME
 from tests.app_server.test_unified_harness_backend_adapter import _RecordingSession
 from vibe.app_server._process_services import ProcessServices
+from vibe.app_server._session_hosts import NO_SESSION_HOSTS
 from vibe.app_server.protocol import SessionOptions
 
 _WINDOW = 1_000_000
@@ -34,7 +36,11 @@ async def _adapter(tmp_path: Path, process_services: ProcessServices) -> Any:
     )
     session = _RecordingSession()
     adapter = UnifiedHarnessBackendAdapter(
-        cast(Any, session), context, context.derive(UnifiedSessionSettings())
+        cast(Any, session),
+        context,
+        context.derive(UnifiedSessionSettings()),
+        runtime_host=LOCAL_RUNTIME,
+        session_hosts=NO_SESSION_HOSTS,
     )
     return adapter, context, session
 
